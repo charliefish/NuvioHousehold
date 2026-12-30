@@ -776,12 +776,10 @@ class OnDemandViewModel @Inject constructor(
                 // If genre tags are missing, use a few real named categories. All others
                 // stay lazy. Only groups that passed visibility and parental checks qualify.
                 for (k in kinds) {
-                    val available = built.groups.count { it.kind == k && TidyIds.genreOf(it) != null }
-                    val need = (HouseholdDemand.MAX_SHELVES - available).coerceAtLeast(0)
                     ordinary.asSequence().filter { it.kind == k && it.count >= 3 && it !in newGroups }
                         .filter { title(it).isNotBlank() }
                         .distinctBy { title(it).trim().lowercase() }
-                        .take(need).forEach { extraShelves += it.uid }
+                        .take(HouseholdDemand.MAX_SHELVES).forEach { extraShelves += it.uid }
                 }
                 val primary = buildList {
                     for (k in kinds) {
@@ -823,10 +821,7 @@ class OnDemandViewModel @Inject constructor(
             if (focusedPlaylist.value == null) focusedPlaylist.value = homeGroups.firstOrNull()?.first?.playlistId
             homeItems.clear(); homeEnded.clear(); homeRead.clear()
             homeSorts = user.vodSorts
-            // The first page of every group (each a quick read from the device's catalog).
-            for ((c, _) in homeGroups) {
-                // Collections can contain hundreds of provider categories. Page each on first open.
-                if (c.uid in providerGroups && c.uid !in extraShelves) continue
+            suspend fun loadFirstPage(c: VodCategory) {
                 val (sort, seed) = sortOf(c.uid)
                 val raw = readHomePage(c, HOME_PAGE, 0, sort, seed)
                 val page = dedupe(emptyList(), raw, includeCopies = c.id != HouseholdDemand.RESUME)
@@ -835,8 +830,20 @@ class OnDemandViewModel @Inject constructor(
                 homeRead[c.uid] = raw.size
                 if (raw.size < HOME_PAGE) homeEnded += c.uid
             }
+            for ((c, _) in homeGroups) if (c.uid !in providerGroups) loadFirstPage(c)
+            var rows = buildHomeRows()
+            if (extraShelves.isNotEmpty()) {
+                // Count rows that actually survived de-duplication, not just populated genre tags.
+                // Keep both the extra reads and poster enrichment bounded to sparse tabs.
+                val sparse = VodKind.entries.filter { HouseholdBrowse.needsFallback(rows, it) }
+                extraShelves.removeAll { providerGroups[it]?.kind !in sparse }
+                if (extraShelves.isNotEmpty()) {
+                    for (uid in extraShelves) loadFirstPage(providerGroups.getValue(uid))
+                    rows = rows + buildHomeRows(extraShelves)
+                }
+            }
             _home.value = VodHomeState(
-                rows = buildHomeRows(), groups = entries, loading = false,
+                rows = rows, groups = entries, loading = false,
                 tidy = tidyOn, collections = collections, emptyFolders = emptyFolders(), extraShelves = extraShelves
             )
             homeVersion = versionAtStart
@@ -1405,10 +1412,11 @@ class OnDemandViewModel @Inject constructor(
      * (tags like "EN -", "4K") on the main thread froze slower devices (Fire TV Stick 4K) long
      * enough for Android to close the app.
      */
-    private suspend fun buildHomeRows(): List<com.nuvio.tv.domain.model.CatalogRow> =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { buildHomeRowsNow() }
+    private suspend fun buildHomeRows(only: Set<String>? = null): List<com.nuvio.tv.domain.model.CatalogRow> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { buildHomeRowsNow(only) }
 
-    private fun buildHomeRowsNow(): List<com.nuvio.tv.domain.model.CatalogRow> = homeGroups.mapNotNull { (c, name) ->
+    private fun buildHomeRowsNow(only: Set<String>?): List<com.nuvio.tv.domain.model.CatalogRow> = homeGroups.mapNotNull { (c, name) ->
+        if (only != null && c.uid !in only) return@mapNotNull null
         val items = homeItems[c.uid].orEmpty()
         if (items.isEmpty()) return@mapNotNull null
         VodHomeIds.row(

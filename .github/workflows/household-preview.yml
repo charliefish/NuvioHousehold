@@ -37,6 +37,14 @@ jobs:
         if: always()
         run: |
           mkdir -p evidence
+          python3 - <<'PYTEST'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          suites = [ET.parse(p).getroot() for p in Path("app/build/test-results/testFullDebugUnitTest").glob('TEST-*.xml')]
+          totals = {k:sum(int(s.attrib[k]) for s in suites) for k in ("tests", "failures", "errors", "skipped")}
+          Path('evidence/test-summary.txt').write_text(str(totals)+'\n'+'\n'.join(s.attrib['name']+' '+s.attrib['tests'] for s in suites)+'\n')
+          print(totals)
+          PYTEST
           find app/build/outputs/apk/ -name '*.apk' -print
           cp app/build/outputs/apk/full/debug/*-universal-*.apk evidence/household-debug.apk
           cp "$(find app/build/outputs/apk/androidTest/ -name '*.apk' | grep -v -E 'x86|armeabi-v7a' | head -1)" evidence/catalogue-test.apk

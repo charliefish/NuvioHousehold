@@ -38,6 +38,24 @@ class HouseholdDemandTest {
         assertFalse(HouseholdDemand.distinctShelf(firstPage + "next", listOf(firstPage.toSet())))
     }
 
+    @Test fun tinyAndRepeatedGenresDoNotDisplaceUsefulCollections() {
+        for (kind in VodKind.entries) {
+            fun row(uid: String, ids: IntRange) = VodHomeIds.row(uid, uid, kind, ids.map { number ->
+                val item = VodItem("source", kind, "$number", "Title $number", null, "c", null, null, null, null, 2)
+                VodHomeIds.toMeta(item, null, null, item.name)
+            }, false, 1)
+            val recent = row(HouseholdDemand.row(kind, HouseholdDemand.RECENT, "").uid, 1..12)
+            val genres = HouseholdDemand.genreOrder(kind).take(HouseholdDemand.MAX_SHELVES)
+            val sparse = listOf(recent) + genres.mapIndexed { i, id -> row(id, if (i % 2 == 0) 1..12 else 13..14) }
+            assertTrue(HouseholdBrowse.needsFallback(sparse, kind))
+            val provider = row("${kind.key}:source:festival", 15..24)
+            val state = VodHomeState(rows = sparse + provider, extraShelves = setOf(provider.catalogId))
+            assertEquals(listOf(recent, provider), HouseholdBrowse.shelves(state, kind, recent.type))
+            val full = genres.mapIndexed { i, id -> row(id, (20 + 10 * i)..(29 + 10 * i)) }
+            assertFalse(HouseholdBrowse.needsFallback(full, kind))
+        }
+    }
+
     @Test fun episodesNeedAnExplicitProviderGroup() {
         assertTrue(HouseholdDemand.isNewGroup(VodKind.SERIES, "UK | NEW EPISODES"))
         assertTrue(HouseholdDemand.isNewGroup(VodKind.MOVIE, "Movies - New Releases"))

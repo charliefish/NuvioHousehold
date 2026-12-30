@@ -1203,16 +1203,20 @@ fun ModernHomeContent(
             // section's scaled space, anchored to the rows viewport by their paddings, so text
             // and row headers keep their designed relationship at every scale. (Pinning the
             // whole hero area shifted the title block onto the first row — reverted.)
-            CompositionLocalProvider(LocalDensity provides baseDensity) {
-                ModernHeroSection(
-                    heroSceneState = heroSceneStateLambda,
-                    isFullScreen = isFullScreenLambda,
-                    heroMediaWidthPx = heroMediaWidthPx,
-                    heroMediaHeightPx = heroMediaHeightPx,
-                    modifier = heroMediaModifier,
-                    onTrailerEnded = onTrailerEndedLambda,
-                    onFirstFrameRendered = onFirstFrameRenderedLambda
-                )
+            // The shared Home media layer retains its previous image across null URLs.
+            // A folder without art must never inherit an unrelated title's backdrop.
+            if (!householdBrowse || !heroSceneStateLambda().heroBackdrop.isNullOrBlank()) {
+                CompositionLocalProvider(LocalDensity provides baseDensity) {
+                    ModernHeroSection(
+                        heroSceneState = heroSceneStateLambda,
+                        isFullScreen = isFullScreenLambda,
+                        heroMediaWidthPx = heroMediaWidthPx,
+                        heroMediaHeightPx = heroMediaHeightPx,
+                        modifier = heroMediaModifier,
+                        onTrailerEnded = onTrailerEndedLambda,
+                        onFirstFrameRendered = onFirstFrameRenderedLambda
+                    )
+                }
             }
 
             val heroMetadataModifier = remember(rowHorizontalPadding, rowsViewportHeightBaseDp) {

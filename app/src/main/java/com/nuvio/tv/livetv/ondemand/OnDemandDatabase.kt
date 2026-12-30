@@ -1451,7 +1451,6 @@ class OnDemandDatabase @Inject constructor(@ApplicationContext private val appCo
             if (c.moveToFirst() && !c.isNull(0)) c.getInt(0) != 0 else null
         }
 
-    /** Category names by id, for describing versions. */
     /** One small indexed read per visible group. Never read or decode every poster. */
     internal fun visibleGroupCovers(groups: List<VodCategory>, hideForeign: Boolean): Map<String, String> {
         if (groups.isEmpty()) return emptyMap()
@@ -1474,6 +1473,7 @@ class OnDemandDatabase @Inject constructor(@ApplicationContext private val appCo
         }
     }
 
+    /** Category names by id, for describing versions. */
     fun categoryNames(playlistId: String, kind: VodKind): Map<String, String> {
         val out = HashMap<String, String>()
         readableDatabase.rawQuery("SELECT id, name FROM categories WHERE pl = ? AND kind = ?", arrayOf(playlistId, kind.key)).use { c ->

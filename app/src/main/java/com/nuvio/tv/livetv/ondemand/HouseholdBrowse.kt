@@ -6,6 +6,12 @@ import com.nuvio.tv.domain.model.ContentType
 
 /** A presentation of existing rows. The VM still owns every id, page, action and folder. */
 internal object HouseholdBrowse {
+    fun needsFallback(rows: List<CatalogRow>, kind: VodKind): Boolean {
+        val type = if (kind == VodKind.MOVIE) ContentType.MOVIE else ContentType.SERIES
+        return shelves(VodHomeState(rows = rows), kind, type)
+            .count { !HouseholdDemand.isRoot(it.catalogId) } < HouseholdDemand.MAX_SHELVES
+    }
+
     fun shelves(state: VodHomeState, kind: VodKind, type: ContentType): List<CatalogRow> {
         val tab = state.rows.filter { it.type == type }
         val byId = tab.associateBy { it.catalogId }
