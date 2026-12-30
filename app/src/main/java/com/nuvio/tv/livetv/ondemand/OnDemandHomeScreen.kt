@@ -387,6 +387,10 @@ fun OnDemandHomeScreen(
         } else if (collectionId == TidyIds.GENRES && viewModel.isTidyFolderLocked(id)) {
             adultPinWrong = false
             adultPin = true
+        } else if (collectionId == TidyIds.GENRES && id != TidyIds.ADULT_FOLDER) {
+            // Use the same grid and focus restoration as Collections. Restrict it to
+            // the selected tab. Protected folders still use the PIN flow above.
+            viewModel.tidyFolderRows(id).firstOrNull { it in tabIds }?.let { openSeeAll(it) }
         } else if ((collectionId == TidyIds.GENRES || collectionId == TidyIds.DIRECTORS) && viewModel.tidyFolderRows(id).isNotEmpty()) {
             // (The first-time "Sorting into genres" / "Finding directors" cards have nothing to open.)
             folderId = id

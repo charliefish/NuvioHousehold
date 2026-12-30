@@ -224,12 +224,20 @@ fun GridContentCard(
                     }
                     builder.build()
                 }
+                val vodPoster = com.nuvio.tv.livetv.ondemand.VodHomeIds.isOnDemandContentId(item.id)
+                var failedVodCover by remember(item.id, imageModel) { mutableStateOf(false) }
+                val missingVodPoster = vodPoster && (effectiveImageUrl.isNullOrBlank() || failedVodCover)
                 if (effectiveImageUrl.isNullOrBlank()) {
-                    MonochromePosterPlaceholder(contentDescription = item.name)
+                    if (!vodPoster) MonochromePosterPlaceholder(contentDescription = item.name)
                 } else {
+                    val artworkListener = homeArtworkListener(hero = false)
                     AsyncImage(
                         model = imageModel,
-                        onSuccess = com.nuvio.tv.ui.components.homeArtworkListener(hero = false),
+                        onError = { if (vodPoster) failedVodCover = true },
+                        onSuccess = { success ->
+                            failedVodCover = false
+                            artworkListener?.invoke(success)
+                        },
                         contentDescription = item.name,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
@@ -239,8 +247,10 @@ fun GridContentCard(
                     )
                 }
 
+                if (missingVodPoster) HouseholdPosterFallback(item.name)
+
                 // Landscape clearlogo overlay on backdrop cards
-                val isLandscapeBackdropCard = globalLandscape &&
+                val isLandscapeBackdropCard = globalLandscape && !missingVodPoster &&
                     effectiveLandscapePoster.isNullOrBlank()
                 val showLandscapeClearlogo = isLandscapeBackdropCard &&
                     !item.logo.isNullOrBlank()

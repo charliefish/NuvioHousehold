@@ -1335,8 +1335,13 @@ private fun ModernCarouselCard(
     // Use the image model directly — Coil's memory cache handles repeated
     // requests efficiently without needing scroll-aware request swapping.
     val hasImage = !imageUrl.isNullOrBlank()
+    val vodPoster = com.nuvio.tv.livetv.ondemand.VodHomeIds.isOnDemandContentId(
+        (item.payload as? ModernPayload.Catalog)?.itemId
+    )
+    var failedVodCover by remember(item.key, imageModel) { mutableStateOf(false) }
+    val missingVodPoster = vodPoster && !item.imageUrl.isPlaceholder() && (!hasImage || failedVodCover)
     val hasLandscapeLogo =
-        (useLandscapeOverlayTreatment || isBackdropExpanded) &&
+        !missingVodPoster && (useLandscapeOverlayTreatment || isBackdropExpanded) &&
             !isCollectionFolder &&
             !effectiveLogoUrl.isNullOrBlank() &&
             !landscapeLogoLoadFailed &&
@@ -1502,12 +1507,11 @@ private fun ModernCarouselCard(
                     } else if (hasImage) {
                         AsyncImage(
                             model = imageModel,
-                            onSuccess = loadedCover?.let { cover ->
-                                { success: coil3.compose.AsyncImagePainter.State.Success ->
-                                    cover.value = success.result.image
-                                    artworkListener?.invoke(success)
-                                }
-                            } ?: artworkListener,
+                            onSuccess = { success ->
+                                failedVodCover = false
+                                loadedCover?.value = success.result.image
+                                artworkListener?.invoke(success)
+                            },
                             contentDescription = item.title,
                             modifier = Modifier.fillMaxSize(),
                             placeholder = backgroundPainter,
@@ -1515,6 +1519,7 @@ private fun ModernCarouselCard(
                             fallback = backgroundPainter,
                             contentScale = imageContentScale,
                             onError = {
+                                if (vodPoster) failedVodCover = true
                                 if (!item.metaPreview?.landscapePoster.isNullOrBlank() || !item.metaPreview?.rawPosterUrl.isNullOrBlank()) {
                                     customPosterLoadFailed = true
                                 }
@@ -1530,9 +1535,10 @@ private fun ModernCarouselCard(
                                 fontSize = 48.sp
                             )
                         }
-                    } else {
+                    } else if (!vodPoster) {
                         MonochromePosterPlaceholder()
                     }
+                    if (missingVodPoster) com.nuvio.tv.ui.components.HouseholdPosterFallback(item.title)
 
                     // GIF overlay: renders on top of image or emoji, visible only once loaded
                     if (!focusGifUrl.isNullOrBlank()) {
@@ -1590,7 +1596,7 @@ private fun ModernCarouselCard(
                         contentScale = ContentScale.Fit,
                         alignment = Alignment.CenterStart
                     )
-                } else if ((useLandscapeOverlayTreatment || isBackdropExpanded) && !isCollectionFolder && !(useLandscapeAsExpanded && !trailerFirstFrameRendered) && (effectiveIgnoreLandscapePoster || item.metaPreview?.landscapePoster.isNullOrBlank() || customPosterLoadFailed)) {
+                } else if (!missingVodPoster && (useLandscapeOverlayTreatment || isBackdropExpanded) && !isCollectionFolder && !(useLandscapeAsExpanded && !trailerFirstFrameRendered) && (effectiveIgnoreLandscapePoster || item.metaPreview?.landscapePoster.isNullOrBlank() || customPosterLoadFailed)) {
                     Text(
                         text = item.title,
                         style = titleStyle.copy(

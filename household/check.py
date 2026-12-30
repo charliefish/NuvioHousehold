@@ -114,6 +114,8 @@ def main():
            'if (hasMovies && hasSeries)', 'HouseholdBrowse.shelves(state, shownKind, wantedType)', 'HouseholdBrowse.illustrated(',
            'focusedPosterBackdropTrailerEnabled = false', 'householdBrowse = true',
            'HouseholdDemand.collection(shownKind)', 'it.type == wantedType',
+           'viewModel.isTidyFolderLocked(id)', 'id != TidyIds.ADULT_FOLDER',
+           'firstOrNull { it in tabIds }?.let { openSeeAll(it) }',
            'viewModel.continueTarget(metaId)', 'TopButton(Icons.Default.Search')
     require(all(t not in demand for t in ('TidySwitch(', 'ManageVodGroupsPanel(', 'Icons.Default.Tune')),
             'Keep the household tabs free of catalogue settings')
@@ -124,6 +126,13 @@ def main():
            'HouseholdDemand.MIN_UHD', 'folder.textCardLocked', 'TidyIds.ADULT_FOLDER', 'it.type == type')
     source(vod / 'OnDemandViewModel.kt', 'tidyExclude + tidyAdult', 'TidyFilter(onlyUhd = true)', 'visibleGroupCovers(ordinary)')
     source(vod / 'OnDemandHome.kt', 'HouseholdVodTitle.label(', 'item.has4kCopy')
+    source(vod / 'OnDemandViewModel.kt', 'HouseholdBrowse.needsFallback(rows, it)')
+    source(JAVA / 'ui/screens/home/ModernHomeContent.kt', 'HouseholdFeature(', '!heroSceneStateLambda().heroBackdrop.isNullOrBlank()')
+    source(JAVA / 'ui/screens/home/HouseholdFolderTile.kt', 'folderArtwork(', 'folder.textCardLocked')
+    for card in ('ui/components/GridContentCard.kt', 'ui/screens/home/ModernHomeRows.kt'):
+        source(JAVA / card, 'VodHomeIds.isOnDemandContentId(', 'if (vodPoster) failedVodCover = true',
+               'failedVodCover = false', 'if (missingVodPoster)', 'HouseholdPosterFallback(')
+    source(JAVA / 'ui/components/HouseholdPosterFallback.kt', 'text = title', 'drawWithCache')
     source(vod / 'OnDemandProviderDialog.kt', 'OnDemandVersionPicker(', 'viewModel.movieUrl(v.item)',
            'item.displayLabel()')
     source(vod / 'OnDemandRepository.kt', 'HouseholdVodTitle.is4k(name)', 'profile.hidesVodCategory(group)')

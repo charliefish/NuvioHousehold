@@ -56,7 +56,7 @@ internal object HouseholdBrowse {
             folder.copy(
                 coverImageUrl = image,
                 heroBackdropUrl = if (collection.id == TidyIds.DIRECTORS) folder.heroBackdropUrl ?: image else image,
-                heroTypeText = folder.heroTypeText ?: collection.title
+                heroTypeText = folder.heroTypeText?.takeUnless { it == collection.title }
             )
         }
         return collection.copy(folders = folders)
