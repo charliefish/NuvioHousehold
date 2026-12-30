@@ -29,6 +29,8 @@ jobs:
           touch local.properties local.dev.properties
           if [[ -d app/src/androidTest ]]; then mv app/src/androidTest "$RUNNER_TEMP/upstream-tests"; fi
           mkdir -p app/src/androidTest/java/com/nuvio/tv/livetv/ondemand
+          mkdir -p app/src/androidTest/assets
+          cp household/fixtures/household-test.mp4 app/src/androidTest/assets/
           cp household/fixtures/HouseholdCatalogueRunner.kt app/src/androidTest/java/com/nuvio/tv/livetv/ondemand/
           bash gradlew --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process "-Dorg.gradle.jvmargs=-Xmx9g -XX:+UseG1GC -XX:ActiveProcessorCount=5 -Dfile.encoding=UTF-8" \
             -PnuvioTestInstrumentationRunner=com.nuvio.tv.livetv.ondemand.HouseholdCatalogueRunner \

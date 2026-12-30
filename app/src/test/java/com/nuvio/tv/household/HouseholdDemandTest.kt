@@ -56,6 +56,53 @@ class HouseholdDemandTest {
         }
     }
 
+    @Test fun recentAnd4kOpenDifferentlyWithoutChangingIdsOrUnderlyingPages() {
+        for (kind in VodKind.entries) {
+            fun row(key: String, numbers: List<Int>) = VodHomeIds.row(
+                HouseholdDemand.row(kind, key, key).uid, key, kind, numbers.map { number ->
+                    val name = if (key == HouseholdDemand.UHD) "MULTI - Film $number [UHD]" else "Film $number"
+                    val item = VodItem("source", kind, "$key-$number", name, null, "c", null, null, 2021, null, 2)
+                    VodHomeIds.toMeta(item, null, null, item.name)
+                }, true, 1
+            )
+            val recent = row(HouseholdDemand.RECENT, (1..12).toList())
+            val uhd = row(HouseholdDemand.UHD, listOf(2, 4, 9) + (13..39))
+            val repeat = row(HouseholdDemand.NEW, (1..12).reversed().toList())
+            fun display(other: com.nuvio.tv.domain.model.CatalogRow) =
+                HouseholdBrowse.shelves(VodHomeState(rows = listOf(recent, other, repeat)), kind, recent.type)
+            val shown = display(uhd)
+            assertEquals(listOf(recent.catalogId, uhd.catalogId), shown.map { it.catalogId })
+            assertEquals(recent, shown.first())
+            assertEquals(uhd.items.drop(3).take(12), shown.last().items.take(12))
+            assertEquals(uhd.items.toSet(), shown.last().items.toSet())
+            assertTrue(shown.last().hasMore)
+            val paged = row(HouseholdDemand.UHD, listOf(2, 4, 9) + (13..54))
+            assertEquals(shown.last().items, display(paged).last().items.take(30))
+            assertEquals(listOf(recent), display(row(HouseholdDemand.UHD, listOf(1, 2, 2, 4, 4))))
+            assertEquals(listOf(recent), display(row(HouseholdDemand.UHD, listOf(1, 2, 3, 4))))
+        }
+    }
+
+    @Test fun progressAliasesAndAlternateLabelsDoNotHideDifferentReleaseYears() {
+        val kind = VodKind.MOVIE
+        fun make(id: String, title: String, year: Int): com.nuvio.tv.domain.model.MetaPreview {
+            val item = VodItem("demo", kind, id, title, null, "g", null, null, year, null, 2)
+            return VodHomeIds.toMeta(item, null, null, item.name)
+        }
+        val original = make("1", "Harbour", 1999)
+        val alias = make("2", "MULTI - Harbour [4K]", 1999)
+        val remake = make("3", "Harbour", 2024)
+        val another = make("4", "Crossing", 2018)
+        fun row(key: String, cards: List<com.nuvio.tv.domain.model.MetaPreview>) =
+            VodHomeIds.row(HouseholdDemand.row(kind, key, key).uid, key, kind, cards, false, 1)
+        val cw = row(HouseholdDemand.RESUME, listOf(original.copy(id = original.id + "#cw")))
+        val recent = row(HouseholdDemand.RECENT, listOf(original, alias, remake, another))
+        val shown = HouseholdBrowse.shelves(VodHomeState(rows = listOf(cw, recent)), kind, recent.type)
+        assertEquals(cw, shown.first())
+        assertEquals(listOf(remake, another, original), shown.last().items)
+        assertEquals(4, recent.items.size)
+    }
+
     @Test fun episodesNeedAnExplicitProviderGroup() {
         assertTrue(HouseholdDemand.isNewGroup(VodKind.SERIES, "UK | NEW EPISODES"))
         assertTrue(HouseholdDemand.isNewGroup(VodKind.MOVIE, "Movies - New Releases"))

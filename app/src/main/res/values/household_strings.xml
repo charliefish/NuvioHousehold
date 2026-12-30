@@ -13,4 +13,5 @@
     <string name="household_vod_new_episodes">New Episodes</string>
     <string name="household_vod_genres">Browse by Genre</string>
     <string name="household_vod_uhd">In 4K</string>
+    <string name="household_title_changed">This title is no longer in the row. Reopen On Demand to check for it.</string>
 </resources>

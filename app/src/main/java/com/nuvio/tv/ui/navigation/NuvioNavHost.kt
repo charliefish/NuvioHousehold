@@ -624,7 +624,7 @@ private fun PlaybackNavHost(
                 )
             ) {
             com.nuvio.tv.livetv.home.HomeVodRowsHost(
-                onOpenDetail = { itemId, itemType, addonBaseUrl, _ ->
+                onOpenDetail = { itemId, itemType, addonBaseUrl, onDemandUid ->
                     navController.navigate(
                         Screen.Detail.createRoute(
                             itemId = itemId,
@@ -633,6 +633,10 @@ private fun PlaybackNavHost(
                             returnToHomeOnBack = true,
                             heroBackdropUrl = HeroBackdropState.consumeAndClear()
                         )
+                    )
+                    // Keep the selected copy on this detail entry only, just like On Demand.
+                    navController.currentBackStackEntry?.savedStateHandle?.set(
+                        com.nuvio.tv.livetv.ondemand.OnDemandPlay.KEY, onDemandUid
                     )
                 },
                 onPlay = { url, title, type, poster, contentId, contentName, season, episode, episodeName ->
@@ -648,6 +652,7 @@ private fun PlaybackNavHost(
                             season = season,
                             episode = episode,
                             episodeTitle = episodeName,
+                            addonName = com.nuvio.tv.livetv.ondemand.OnDemandStreams.GROUP_NAME,
                             returnToHomeOnBack = true
                         )
                     )

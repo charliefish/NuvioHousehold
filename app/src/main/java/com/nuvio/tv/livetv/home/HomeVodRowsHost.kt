@@ -116,7 +116,14 @@ fun HomeVodRowsHost(
                     }
                     return@open true
                 }
-                val item = vod.homeItem(metaId) ?: return@open true
+                val item = vod.homeItem(metaId)
+                if (item == null) {
+                    // A refreshed or restricted row may have dropped the card. Do not fetch it
+                    // outside the profile-filtered list or silently consume the selection.
+                    android.widget.Toast.makeText(context, com.nuvio.tv.R.string.household_title_changed,
+                        android.widget.Toast.LENGTH_SHORT).show()
+                    return@open true
+                }
                 if (!opening) {
                     opening = true
                     scope.launch {

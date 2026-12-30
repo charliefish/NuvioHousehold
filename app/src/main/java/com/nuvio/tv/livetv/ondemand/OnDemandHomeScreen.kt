@@ -545,42 +545,44 @@ fun OnDemandHomeScreen(
                     onFocusedRowKeyChanged = {},
                     scrollToTopTrigger = 0
                 )
-                HomeLayout.MODERN -> ModernHomeContent(
-                    uiState = ui,
-                    householdBrowse = true,
-                    modernPresentation = modernPresentation,
-                    focusState = focusState,
-                    // On Demand has no hero enrichment: always empty, as before Nuvio made these State.
-                    enrichingItemId = remember { mutableStateOf<String?>(null) },
-                    enrichedPreviews = remember { mutableStateOf(emptyMap<String, MetaPreview>()) },
-                    failedEnrichmentIds = remember { mutableStateOf(emptySet<String>()) },
-                    trailerPreviewUrls = trailerUrls,
-                    trailerPreviewAudioUrls = trailerAudioUrls,
-                    onNavigateToDetail = onNavigateToDetail,
-                    onContinueWatchingClick = {},
-                    onContinueWatchingStartFromBeginning = {},
-                    onContinueWatchingPlayManually = {},
-                    showContinueWatchingManualPlayOption = false,
-                    onRequestTrailerPreview = requestTrailerById,
-                    onLoadMoreCatalog = loadMore,
-                    onRemoveContinueWatching = { _, _, _, _ -> },
-                    isCatalogItemWatched = isWatched,
-                    onCatalogItemLongPress = onCatalogLongPress,
-                    onNavigateToFolderDetail = openFolder,
-                    onItemFocus = onItemFocus,
-                    onPreloadAdjacentItem = {},
-                    onSaveFocusState = { vi, vo, rk, ikm, m, ma, ri, ii ->
-                        focusState = focusState.copy(
-                            verticalScrollIndex = vi, verticalScrollOffset = vo, focusedRowKey = rk,
-                            focusedItemKeyByRow = ikm, catalogRowScrollStates = m, catalogRowScrollAnchors = ma,
-                            focusedRowIndex = ri, focusedItemIndex = ii, hasSavedFocus = true
-                        )
-                        OnDemandReturnState.focusState = focusState
-                    },
-                    onFocusedRowKeyChanged = {},
-                    scrollToTopTrigger = 0,
-                    onRequestLazyCatalogLoad = {}
-                )
+                HomeLayout.MODERN -> androidx.compose.runtime.key(shownKind) {
+                    ModernHomeContent(
+                        uiState = ui,
+                        householdBrowse = true,
+                        modernPresentation = modernPresentation,
+                        focusState = focusState,
+                        // On Demand has no hero enrichment: always empty, as before Nuvio made these State.
+                        enrichingItemId = remember { mutableStateOf<String?>(null) },
+                        enrichedPreviews = remember { mutableStateOf(emptyMap<String, MetaPreview>()) },
+                        failedEnrichmentIds = remember { mutableStateOf(emptySet<String>()) },
+                        trailerPreviewUrls = trailerUrls,
+                        trailerPreviewAudioUrls = trailerAudioUrls,
+                        onNavigateToDetail = onNavigateToDetail,
+                        onContinueWatchingClick = {},
+                        onContinueWatchingStartFromBeginning = {},
+                        onContinueWatchingPlayManually = {},
+                        showContinueWatchingManualPlayOption = false,
+                        onRequestTrailerPreview = requestTrailerById,
+                        onLoadMoreCatalog = loadMore,
+                        onRemoveContinueWatching = { _, _, _, _ -> },
+                        isCatalogItemWatched = isWatched,
+                        onCatalogItemLongPress = onCatalogLongPress,
+                        onNavigateToFolderDetail = openFolder,
+                        onItemFocus = onItemFocus,
+                        onPreloadAdjacentItem = {},
+                        onSaveFocusState = { vi, vo, rk, ikm, m, ma, ri, ii ->
+                            focusState = focusState.copy(
+                                verticalScrollIndex = vi, verticalScrollOffset = vo, focusedRowKey = rk,
+                                focusedItemKeyByRow = ikm, catalogRowScrollStates = m, catalogRowScrollAnchors = ma,
+                                focusedRowIndex = ri, focusedItemIndex = ii, hasSavedFocus = true
+                            )
+                            OnDemandReturnState.focusState = focusState
+                        },
+                        onFocusedRowKeyChanged = {},
+                        scrollToTopTrigger = 0,
+                        onRequestLazyCatalogLoad = {}
+                    )
+                }
             }
         }
 

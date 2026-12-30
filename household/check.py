@@ -122,6 +122,18 @@ def main():
     source(vod / 'OnDemandViewModel.kt', 'HouseholdDemand.RESUME', 'HouseholdDemand.RECENT',
            'HouseholdDemand.NEW', 'repository.withQualityHints(', 'VodHomeIds.continueMetaId(item.uid)',
            'TidyFilter(onlyGroups =', 'user.hidesVodCategory', 'ParentalControls.isLocked')
+    nav = source(JAVA / 'ui/navigation/NuvioNavHost.kt', 'HomeVodRowsHost(',
+                 'savedState.get<String>(com.nuvio.tv.livetv.ondemand.OnDemandPlay.KEY)')
+    home_detail = nav.split('HomeVodRowsHost(', 1)[1].split('onPlay =', 1)[0]
+    route = ['addonBaseUrl, onDemandUid ->', 'navController.navigate(', 'Screen.Detail.createRoute(',
+             'navController.currentBackStackEntry?.savedStateHandle?.set(', 'OnDemandPlay.KEY, onDemandUid']
+    require(all(t in home_detail for t in route) and
+            [home_detail.index(t) for t in route] == sorted(home_detail.index(t) for t in route),
+            'Home must pass the selected provider id to its new Details entry')
+    require(nav.count('OnDemandPlay.KEY, onDemandUid') >= 3, 'Check provider playback from every entry point')
+    source(vod / 'OnDemandHomeScreen.kt', 'androidx.compose.runtime.key(shownKind)')
+    source(JAVA / 'ui/screens/home/ModernHomeRows.kt', 'focusedFolder.intValue = index',
+           'rowListState.scrollToItem(target)', 'rowListState.scrollBy(delta.toFloat())')
     source(vod / 'HouseholdBrowse.kt', 'HouseholdDemand.isRoot(it.catalogId)', 'HouseholdDemand.genreOrder(kind)',
            'HouseholdDemand.MIN_UHD', 'folder.textCardLocked', 'TidyIds.ADULT_FOLDER', 'it.type == type')
     source(vod / 'OnDemandViewModel.kt', 'tidyExclude + tidyAdult', 'TidyFilter(onlyUhd = true)', 'visibleGroupCovers(ordinary)')

@@ -3,6 +3,7 @@ package com.nuvio.tv.livetv.ondemand
 import com.nuvio.tv.domain.model.CatalogRow
 import com.nuvio.tv.domain.model.Collection
 import com.nuvio.tv.domain.model.ContentType
+import com.nuvio.tv.domain.model.MetaPreview
 
 /** A presentation of existing rows. The VM still owns every id, page, action and folder. */
 internal object HouseholdBrowse {
@@ -12,27 +13,63 @@ internal object HouseholdBrowse {
             .count { !HouseholdDemand.isRoot(it.catalogId) } < HouseholdDemand.MAX_SHELVES
     }
 
+    private const val PREVIEW = 12
+    private const val FIRST_PAGE = 30
+    private val year = Regex("""\b(?:19|20)\d{2}\b""")
+
+    // A provider can give HD, UHD and progress cards different ids for the same title.
+    // Keep distinct years apart. Neither this key nor a reordered list is used for playback.
+    private fun titleKey(card: MetaPreview): String {
+        val name = OnDemandDatabase.normalize(HouseholdVodTitle.label(card.name).removeSuffix(" – 4K"))
+        if (name.isEmpty()) return "id:" + (VodHomeIds.uidOf(card.id) ?: card.id)
+        return name + "|" + year.find(card.releaseInfo.orEmpty())?.value.orEmpty()
+    }
+
     fun shelves(state: VodHomeState, kind: VodKind, type: ContentType): List<CatalogRow> {
         val tab = state.rows.filter { it.type == type }
         val byId = tab.associateBy { it.catalogId }
         val uhdId = HouseholdDemand.row(kind, HouseholdDemand.UHD, "").uid
         val primary = tab.filter { HouseholdDemand.isRoot(it.catalogId) }
-            .filter { it.catalogId != uhdId || it.items.size >= HouseholdDemand.MIN_UHD }
-        val names = primary.mapTo(hashSetOf()) { it.catalogName.trim().lowercase() }
-        val previous = primary.map { row -> row.items.take(12).map { it.id }.toSet() }.toMutableList()
-        val more = ArrayList<CatalogRow>()
-        for (uid in HouseholdDemand.genreOrder(kind) + state.extraShelves) {
-            val row = byId[uid] ?: continue
+        val names = hashSetOf<String>()
+        val previous = mutableListOf<Set<String>>()
+        val featured = hashSetOf<String>()
+        val shown = ArrayList<CatalogRow>()
+
+        fun add(row: CatalogRow, extra: Boolean): Boolean {
             val label = row.catalogName.trim().lowercase()
-            if (label.isBlank() || label in names) continue
-            val sample = row.items.take(12).map { it.id }
-            if (!HouseholdDemand.distinctShelf(sample, previous)) continue
+            if (label.isBlank() || label in names) return false
+            // Bound work to one page. Later pages append without changing the opening order.
+            val head = row.items.take(FIRST_PAGE)
+            val identities = hashSetOf<String>()
+            val unique = linkedMapOf<String, MetaPreview>()
+            for (card in head) {
+                val id = card.imdbId?.takeIf { it.startsWith("tt") }
+                    ?: VodHomeIds.uidOf(card.id) ?: card.id
+                if (identities.add(id)) unique.putIfAbsent(titleKey(card), card)
+            }
+            if (unique.isEmpty() || (row.catalogId == uhdId && unique.size < HouseholdDemand.MIN_UHD)) return false
+            // Keep Recent chronological within each set. Defer shared posters instead of
+            // deleting versions or filtering the underlying See All and folder grids.
+            val (fresh, shared) = unique.keys.partition { it !in featured }
+            if (fresh.isEmpty()) return false
+            val order = fresh + shared
+            val sample = order.take(PREVIEW)
+            if ((extra || sample.size >= 3) && !HouseholdDemand.distinctShelf(sample, previous)) return false
             names += label
             previous += sample.toSet()
-            more += row
-            if (more.size == HouseholdDemand.MAX_SHELVES) break
+            featured += sample
+            val display = order.map { unique.getValue(it) } + row.items.drop(FIRST_PAGE)
+            shown += if (display == row.items) row else row.copy(items = display)
+            return true
         }
-        return primary + more
+
+        primary.forEach { add(it, false) }
+        var extras = 0
+        for (uid in HouseholdDemand.genreOrder(kind) + state.extraShelves) {
+            val row = byId[uid] ?: continue
+            if (add(row, true) && ++extras == HouseholdDemand.MAX_SHELVES) break
+        }
+        return shown
     }
 
     /** Prefer a matching wide image, then a different poster belonging to the same folder.

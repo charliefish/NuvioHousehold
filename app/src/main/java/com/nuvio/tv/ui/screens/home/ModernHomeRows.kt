@@ -19,6 +19,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -152,6 +153,7 @@ import com.nuvio.tv.ui.util.rememberLongPressKeyTracker
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 
 private const val MODERN_HORIZONTAL_FOCUS_DEBOUNCE_MS = 140L
 private const val POSTER_PREFETCH_DISTANCE = 1
@@ -538,6 +540,8 @@ internal fun ModernRowSection(
     // Blocks vertical focus exit during placeholder→data transition.
     val blockingFocusExit = remember { mutableStateOf(false) }
     var rowHasFocus by remember { mutableStateOf(false) }
+    val browseFolders = (shownItems.firstOrNull()?.payload as? ModernPayload.CollectionFolder)?.browseTint != null
+    val focusedFolder = remember(row.key) { mutableIntStateOf(-1) }
 
     // Item keys carry item identity, which the placeholder the ring sits on loses when real data
     // arrives: its key changes and Compose tears the focused node down. Lend that one card a
@@ -686,8 +690,43 @@ internal fun ModernRowSection(
             if (pendingRowFocusKey.value != row.key) return@LaunchedEffect
             val targetIndex = (pendingRowFocusIndex.value ?: 0)
                 .coerceIn(0, (shownItems.size - 1).coerceAtLeast(0))
+            if (browseFolders) {
+                // A tab change or grid return can arrive during an unfinished row scroll.
+                snapshotFlow { rowListState.isScrollInProgress }.first { !it }
+                if (pendingRowFocusKey.value != row.key) return@LaunchedEffect
+            }
             if (!rowListState.isScrollInProgress) {
                 runCatching { rowListState.scrollToItem(targetIndex) }
+            }
+        }
+
+        if (browseFolders) {
+            // The ring, not an old restored index, determines what must be visible.
+            // Let the normal TV pivot settle. Only move a clipped or detached selection.
+            LaunchedEffect(row.key, rowListState) {
+                snapshotFlow {
+                    val index = focusedFolder.intValue
+                    val layout = rowListState.layoutInfo
+                    if (!rowHasFocus || !isActiveRow() || index !in 0 until layout.totalItemsCount ||
+                        rowListState.isScrollInProgress || pendingRowFocusKey.value == row.key ||
+                        layout.visibleItemsInfo.isEmpty()) return@snapshotFlow null
+                    val tile = layout.visibleItemsInfo.firstOrNull { it.index == index }
+                    val end = layout.viewportEndOffset - layout.afterContentPadding
+                    val distance = when {
+                        tile == null -> null
+                        end < tile.size -> 0
+                        tile.offset < 0 -> tile.offset
+                        tile.offset + tile.size > end -> tile.offset + tile.size - end
+                        else -> 0
+                    }
+                    if (distance == 0) null else index to distance
+                }.collect { correction ->
+                    if (correction == null) return@collect
+                    val (target, delta) = correction
+                    if (focusedFolder.intValue != target || !rowHasFocus || !isActiveRow()) return@collect
+                    if (delta == null) rowListState.scrollToItem(target)
+                    else rowListState.scrollBy(delta.toFloat())
+                }
             }
         }
 
@@ -956,7 +995,16 @@ internal fun ModernRowSection(
                     .onFocusChanged { rowHasFocus = it.hasFocus }
                     .focusRestorer {
                         val savedIdx = rowFocusedIndex.value
-                        itemFocusRequesters[savedIdx]
+                        if (browseFolders) {
+                            val layout = rowListState.layoutInfo
+                            val visible = layout.visibleItemsInfo.filter {
+                                it.offset >= 0 && it.offset + it.size <= layout.viewportEndOffset - layout.afterContentPadding
+                            }
+                            // The cache also contains recycled nodes from the far end of this row.
+                            visible.firstOrNull { it.index == savedIdx }?.let { itemFocusRequesters[it.index] }
+                                ?: visible.firstNotNullOfOrNull { itemFocusRequesters[it.index] }
+                                ?: FocusRequester.Default
+                        } else itemFocusRequesters[savedIdx]
                             ?: itemFocusRequesters[0]
                             ?: FocusRequester.Default
                     }
@@ -988,8 +1036,9 @@ internal fun ModernRowSection(
                     // Every Continue Watching row (On Demand, YouTube, Upcoming, main) opens its
                     // options on hold; the dialog handles provider details and row-specific actions.
                     val onShowOptionsForRow = onContinueWatchingOptions
-                    val onFocused = remember(row.key, index, isContinueWatchingRow) {
+                    val onFocused = remember(row.key, index, isContinueWatchingRow, browseFolders) {
                         {
+                            if (browseFolders) focusedFolder.intValue = index
                             recordHomeRowUserFocus(rowAlignments, row.key, index)
                             onRowItemFocused(row.key, index, isContinueWatchingRow)
                             if (pendingRowFocusKey.value == row.key && (pendingRowFocusIndex.value ?: 0) == index) {

@@ -11,9 +11,11 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.system.Os
 import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.livetv.model.PlaylistSource
 import com.nuvio.tv.livetv.startup.LiveTvStartupEntryPoint
@@ -28,10 +30,12 @@ import kotlin.random.Random
 /**
  * Standalone test APK for a disposable offline Android TV emulator.
  * Run local on a fresh demo profile, inspect the real UI, then run rich on the same profile.
- * Contains original generated images and fictional metadata only. No playable media.
+ * Optional -e playback true uses a generated household-test.mp4 in the test APK's assets.
+ * Run with the flag in both modes to exercise series playback in the UI after seeding.
  */
 class HouseholdCatalogueRunner : Instrumentation() {
     private var mode = ""
+    private var playback = false
     private val sourceId = "household-drawings"
     private val demoUrl = "https://demo.invalid/drawings.m3u"
     private val kinds = listOf(VodKind.MOVIE, VodKind.SERIES)
@@ -39,6 +43,7 @@ class HouseholdCatalogueRunner : Instrumentation() {
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         mode = arguments?.getString("mode").orEmpty()
+        playback = arguments?.getString("playback") == "true"
         start()
     }
 
@@ -51,7 +56,8 @@ class HouseholdCatalogueRunner : Instrumentation() {
             check(Build.FINGERPRINT.contains("generic") || Build.MODEL.startsWith("sdk_") || Build.HARDWARE.startsWith("ranchu"))
             check(Settings.Global.getInt(app.contentResolver, Settings.Global.AIRPLANE_MODE_ON) == 1)
             check(mode == "local" || mode == "rich")
-            val prefs = EntryPointAccessors.fromApplication(app, LiveTvStartupEntryPoint::class.java).liveTvPreferences()
+            val entry = EntryPointAccessors.fromApplication(app, LiveTvStartupEntryPoint::class.java)
+            val prefs = entry.liveTvPreferences()
             val now = System.currentTimeMillis()
             val cache = File(app.filesDir, "tidy_view.json")
             runBlocking {
@@ -64,6 +70,15 @@ class HouseholdCatalogueRunner : Instrumentation() {
                     check(previous.single().let { it.id == sourceId && it.url == demoUrl })
                 }
                 check(!cache.exists() || emptyLists(JSONObject(cache.readText())))
+                stage = "private episode asset"
+                val clip = if (playback) {
+                    val file = File(app.filesDir, "household-episodes/household-test.mp4")
+                    file.parentFile!!.mkdirs()
+                    context.assets.open(file.name).use { input ->
+                        file.outputStream().use { output -> check(input.copyTo(output) > 0) }
+                    }
+                    file
+                } else null
                 val source = PlaylistSource(sourceId, "Illustrated catalogue", demoUrl, importLive = false, importVod = true,
                     useEmbeddedEpg = false, vodInPlaylist = true, vodSwitchSet = true, lastUpdatedMs = now)
                 prefs.setOnDemandImportTime(sourceId, now)
@@ -81,7 +96,15 @@ class HouseholdCatalogueRunner : Instrumentation() {
                     }
                     val episodes = all.getValue(VodKind.SERIES).flatMap { item ->
                         (1..4).map { ep ->
-                            M3uEpisodeRow(item.id, 1, ep, "Chapter $ep", "series/${item.id.substringAfter("show")}/$ep.ts", null)
+                            val show = item.id.substringAfter("show")
+                            val url = if (clip == null) "series/$show/$ep.ts" else {
+                                // The M3U provider uses the numeric filename as the episode ID.
+                                // Hard links give each copy and chapter an ID while sharing one clip.
+                                val file = File(clip.parentFile, "${show}0$ep.mp4")
+                                if (!file.exists()) Os.link(clip.path, file.path)
+                                Uri.fromFile(file).toString()
+                            }
+                            M3uEpisodeRow(item.id, 1, ep, "Chapter $ep", url, null)
                         }
                     }
                     check(db.replaceM3uEpisodes(sourceId, episodes.asSequence()) == episodes.size)
@@ -118,6 +141,29 @@ class HouseholdCatalogueRunner : Instrumentation() {
                         check(stored.any { it.providerPlot?.isNotEmpty() == true })
                         check(stored.any { it.tidyGenres != null })
                     }
+                }
+                if (clip != null) {
+                    val repo = entry.onDemandRepository()
+                    val ids = mutableSetOf<String>()
+                    var direct = 0
+                    for (item in all.getValue(VodKind.SERIES)) {
+                        for (ep in 1..4) {
+                            stage = "resolve ${item.id} chapter $ep"
+                            val sources = repo.sourcesFor("series", item.tmdbId, item.name, item.year, 1, ep)
+                            val resolved = sources.single { it.uid == item.uid }
+                            val id = "${item.id.substringAfter("show")}0$ep"
+                            val file = File(clip.parentFile, "$id.mp4")
+                            if (ep == 3) {
+                                check(OnDemandPlay.resolve(app, item.uid, 1, ep)?.url == Uri.fromFile(file).toString())
+                                direct++
+                            }
+                            check(resolved.episodeId == id && ids.add(id))
+                            check(resolved.season == 1 && resolved.episode == ep && resolved.ext == "mp4")
+                            check(resolved.url == Uri.fromFile(file).toString() && file.canRead() && file.length() == clip.length())
+                        }
+                    }
+                    report.putInt("resolvedEpisodes", ids.size)
+                    report.putInt("directEpisodes", direct)
                 }
             }
             report.putString("result", "PASS $mode")
