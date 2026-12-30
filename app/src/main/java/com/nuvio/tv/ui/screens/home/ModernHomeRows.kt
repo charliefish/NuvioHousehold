@@ -1479,7 +1479,16 @@ private fun ModernCarouselCard(
 
                 Box(modifier = mediaLayerModifier) {
                     val isPlaceholderItem = item.imageUrl.isPlaceholder()
-                    if (isPlaceholderItem) {
+                    if (payload?.browseTint != null) {
+                        HouseholdFolderTile(
+                            title = item.title,
+                            folder = payload,
+                            model = imageModel.takeUnless { isPlaceholderItem || !hasImage }
+                        ) { success ->
+                            loadedCover?.value = success.result.image
+                            artworkListener?.invoke(success)
+                        }
+                    } else if (isPlaceholderItem) {
                         // Horizontal sweeping shimmer for placeholder cards
                         val effectivePlaceholderShimmerOffsetState =
                             placeholderShimmerOffsetState ?: rememberPlaceholderShimmerOffsetState(
@@ -1608,7 +1617,7 @@ private fun ModernCarouselCard(
             }
         }
 
-        if (showLabels && item.title.isNotBlank()) {
+        if (showLabels && item.title.isNotBlank() && payload?.browseTint == null) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

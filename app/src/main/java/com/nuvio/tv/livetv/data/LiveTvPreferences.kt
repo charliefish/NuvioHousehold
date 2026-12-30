@@ -422,6 +422,7 @@ class LiveTvPreferences @Inject constructor(
         /** Sports: settings and channel fixes (shared by every profile), as JSON. */
         val sports = stringPreferencesKey("sports")
         val householdMenuV1 = booleanPreferencesKey("household_menu_v1")
+        val householdMenuV2 = booleanPreferencesKey("household_menu_v2")
         /** Sports: the teams, leagues and names you follow, and game reminders (per profile), as JSON. */
         val sportsMine = stringPreferencesKey("sports_mine")
         /** Configurable Home rows (per profile), as JSON. */
@@ -838,15 +839,24 @@ class LiveTvPreferences @Inject constructor(
     // exact preset once. Leave customised choices and future edits alone.
     private suspend fun seedInitialSportsSettings() {
         store.edit { p ->
-            if (p[Keys.householdMenuV1] == true) return@edit
-            val previous = p[Keys.sports]
-            if (previous == null || previous == SportsSettings(showInSidebar = false).toJson()) {
-                p[Keys.sports] = newInstallSportsJson
+            if (p[Keys.householdMenuV1] != true) {
+                val previous = p[Keys.sports]
+                if (previous == null || previous == SportsSettings(showInSidebar = false).toJson()) {
+                    p[Keys.sports] = newInstallSportsJson
+                }
+                val defaults = HouseholdDefaults.liveTv
+                if (p[Keys.sideMenuOrder].isNullOrBlank()) p[Keys.sideMenuOrder] = defaults.sideMenuOrder
+                if (p[Keys.sideMenuHidden].isNullOrBlank()) p[Keys.sideMenuHidden] = defaults.sideMenuHidden
+                p[Keys.householdMenuV1] = true
             }
-            val defaults = HouseholdDefaults.liveTv
-            if (p[Keys.sideMenuOrder].isNullOrBlank()) p[Keys.sideMenuOrder] = defaults.sideMenuOrder
-            if (p[Keys.sideMenuHidden].isNullOrBlank()) p[Keys.sideMenuHidden] = defaults.sideMenuHidden
-            p[Keys.householdMenuV1] = true
+            if (p[Keys.householdMenuV2] == true) return@edit
+            p[Keys.sideMenuOrder]?.let { p[Keys.sideMenuOrder] = HouseholdDefaults.menuOrderV2(it) }
+            // Include saved profile copies. Leave profiles without an override inheriting the main menu.
+            p.asMap().keys.filter { it.name.replace(PROFILE_SUFFIX, "") == Keys.sideMenuHidden.name }.forEach {
+                val key = stringPreferencesKey(it.name)
+                p[key]?.let { saved -> p[key] = HouseholdDefaults.menuHiddenV2(saved) }
+            }
+            p[Keys.householdMenuV2] = true
         }
     }
 

@@ -1,10 +1,10 @@
 # Nuvio One · household settings
 
-## Applied in build 108105
+## Household navigation
 
-**Home → Live TV → Sports → On Demand → Search → Library**
+**Home → Live TV → Sports → On Demand → Search → Library → OneTube**
 
-Home opens first. On Demand stays visible while the catalogue is loading or empty. The menu hides OneTube, Music, Curio and the main Settings cog. Nuvio can still show conditional entries such as Recordings. Its player controls and options inside a page remain available.
+Home opens first. On Demand stays visible while the catalogue is loading or empty. The menu hides Music, Curio and the main Settings cog. OneTube keeps its own controls and link to Nuvio settings. The previous default sidebar is migrated once. Personal menu choices are preserved. Nuvio can still show conditional entries such as Recordings. Its player controls and options inside a page remain available.
 
 One press of OK on a live channel opens full screen. The guide shows programme times in 24-hour format and remembers the previous group. Automatic playback of the previous channel is off in both full screen and preview. Opening on Favourites is off. The build uses a preset server and two login fields.
 
@@ -39,7 +39,9 @@ Today follows the device clock and time zone. A match still live after midnight 
 
 Movies opens first. Movies and Series use the existing Tidy View and the native Search button. When only one type has content, it opens directly. Empty rows disappear. The household header hides the Tidy View switch and group management, including the Menu shortcut. Fix Poster remains available.
 
-Each tab starts with Continue Watching, then Recently Added, Trending, Popular and Top Rated. New Releases or New Episodes follows only when the provider labels a matching category. A series modification date alone never establishes a new episode. Browse by Genre and the existing Directors folders use available matches. Collections opens provider groups on demand. Recently Added and provider categories remain usable with no ranking data.
+Each tab starts with Continue Watching when available, then Recently Added. In 4K appears when at least four distinct titles carry a supported quality label. Trending, Popular and Top Rated require matching data. New Releases or New Episodes follows only when the provider labels a matching category. A series modification date alone never establishes a new episode. Up to six additional shelves use the available genres and visible provider groups. Empty and repetitive shelves are skipped. The focused feature uses the available description and artwork. On a Modern layout it takes less space below the first row. No preview plays automatically.
+
+Browse by Genre, Directors and Collections follow the title rows. The folders use available artwork from the catalogue. When a picture is missing or fails, a labelled illustration stays in place. Authorised provider groups remain browsable even without ranking data.
 
 The label **Stone Pier – 4K** means that the catalogue tags a copy with 4K, UHD or 2160p. A series label describes the listed series copy. Individual episodes, playback quality and the TV output can vary. MULTI and similar standalone decorations are removed from display names. The original source names and identities remain available to matching and playback. The app preserves foreign titles and existing profile restrictions.
 

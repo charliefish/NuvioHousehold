@@ -154,6 +154,7 @@ fun ModernHomeContent(
     onRequestLazyCatalogLoad: (String) -> Unit = {},
     onRowItemFocusedCallback: (String, Int, Boolean) -> Unit = { _, _, _ -> },
     blockLeftOnFirstExpandedItem: Boolean = false,
+    householdBrowse: Boolean = false,
     onPrefetchCatalogs: suspend (List<String>) -> Unit = {}
 ) {
     val onRowItemFocusedPassedDown = rememberUpdatedState(onRowItemFocusedCallback)
@@ -841,7 +842,7 @@ fun ModernHomeContent(
                         resolvedHero?.backdrop,
                         resolvedHero?.imageUrl,
                         resolvedHero?.poster,
-                        activeRowFallbackBackdrop
+                        activeRowFallbackBackdrop.takeUnless { householdBrowse }
                     )
                     
                     Triple(heroBackdrop, resolvedHero, effectiveEnrichmentActive)
@@ -1108,7 +1109,17 @@ fun ModernHomeContent(
             // the section interface scale sizes everything else: it is measured and laid out at
             // the base density, so its pixels never move when the scale changes under it.
             val baseDensity = com.nuvio.tv.ui.scale.LocalSectionBaseDensity.current ?: localDensity
-            val rowsViewportHeightFraction = if (useLandscapePosters) 0.49f else 0.52f
+            // The first shelf gets a wide feature. Below it, keep context above the
+            // active row and make room for a second row. No extra vertical focus stop.
+            val compactFeature = householdBrowse && activeRowKey.value?.let {
+                it != carouselRows.list.firstOrNull()?.key
+            } == true
+            val rowsViewportHeightFraction = when {
+                compactFeature -> 0.70f
+                householdBrowse -> 0.515f
+                useLandscapePosters -> 0.49f
+                else -> 0.52f
+            }
             val rowsViewportHeight = remember(screenHeight, rowsViewportHeightFraction) { screenHeight * rowsViewportHeightFraction }
             // The rows viewport keeps a constant pixel height at every interface scale: its
             // height is the base-density rows height re-expressed in scaled dp. The hero media
@@ -1212,7 +1223,9 @@ fun ModernHomeContent(
             }
 
             val live = activeLiveHero.value
-            if (live != null) {
+            if (householdBrowse) {
+                HouseholdFeature(heroSceneStateLambda().preview, compactFeature, heroMetadataModifier)
+            } else if (live != null) {
                 LiveHeroTitle(live, modifier = heroMetadataModifier)
             } else HeroTitleBlock(
                 previewProvider = {

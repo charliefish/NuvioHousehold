@@ -823,6 +823,11 @@ class OnDemandRepository @Inject constructor(
     /** "Hide non-English titles" is on (kept up to date from the settings; read by every list). */
     @Volatile private var hideForeign: Boolean = false
 
+    internal suspend fun visibleGroupCovers(groups: List<VodCategory>): Map<String, String> =
+        withContext(Dispatchers.IO) {
+            db.visibleGroupCovers(groups.groupBy { it.kind }.values.flatMap { it.take(100) }, hidingForeign())
+        }
+
     private suspend fun hidingForeign(): Boolean =
         runCatching { prefs.settings.first().vodHideNonEnglish }.getOrDefault(hideForeign).also { hideForeign = it }
 

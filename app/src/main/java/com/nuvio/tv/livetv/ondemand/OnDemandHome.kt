@@ -21,7 +21,9 @@ data class VodHomeState(
     val tidy: Boolean = false,
     val collections: List<com.nuvio.tv.domain.model.Collection> = emptyList(),
     /** Tidy View folders that turned out to have nothing in them. */
-    val emptyFolders: Set<String> = emptySet()
+    val emptyFolders: Set<String> = emptySet(),
+    /** The small, fixed selection of ordinary categories used to fill sparse tabs. */
+    val extraShelves: Set<String> = emptySet()
 )
 
 /** One group as Manage VOD Groups shows it. */
@@ -153,6 +155,7 @@ object VodHomeIds {
             type = type,
             rawType = if (item.kind == VodKind.SERIES) "series" else "movie",
             poster = poster ?: matched.poster ?: item.icon,
+            description = matched.description?.takeIf { it.isNotBlank() } ?: item.providerPlot,
             // Always a poster-shaped card: some addons label their artwork "landscape", and a
             // tall poster in a wide card got its top and bottom (often the faces) cropped off.
             posterShape = PosterShape.POSTER
@@ -164,7 +167,7 @@ object VodHomeIds {
             posterShape = PosterShape.POSTER,
             background = null,
             logo = null,
-            description = null,
+            description = item.providerPlot?.trim()?.takeIf { it.isNotEmpty() },
             releaseInfo = item.year?.toString(),
             imdbRating = null,
             genres = item.genre?.split(',')?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()

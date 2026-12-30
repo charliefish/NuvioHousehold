@@ -7,7 +7,7 @@ import org.junit.Test
 class HouseholdDemandTest {
     @Test fun tabsHaveIndependentRowsAndProviderGroupsStayOutOfTheRoot() {
         for (kind in VodKind.entries) {
-            for (id in listOf(HouseholdDemand.RECENT, HouseholdDemand.RESUME, HouseholdDemand.NEW)) {
+            for (id in listOf(HouseholdDemand.RECENT, HouseholdDemand.RESUME, HouseholdDemand.NEW, HouseholdDemand.UHD)) {
                 val row = HouseholdDemand.row(kind, id, "Shown")
                 assertTrue(HouseholdDemand.isRoot(row.uid))
                 assertTrue(row.uid.startsWith(kind.key + ":"))
@@ -17,6 +17,25 @@ class HouseholdDemandTest {
             assertFalse(HouseholdDemand.isRoot(TidyIds.genre(kind, "drama", "Drama").uid))
         }
         assertNotEquals(HouseholdDemand.collection(VodKind.MOVIE), HouseholdDemand.collection(VodKind.SERIES))
+    }
+
+    @Test fun onlyOrdinaryGenresCanBecomePosterShelves() {
+        for (kind in VodKind.entries) {
+            val ordered = HouseholdDemand.genreOrder(kind)
+            assertEquals(TidyGenres.ALL.size, ordered.distinct().size)
+            assertTrue(ordered.all { it.startsWith(kind.key + ":tidy:genre:") })
+            assertFalse(ordered.contains(TidyIds.adult(kind, "Adult").uid))
+            assertFalse(ordered.contains(TidyIds.other(kind, "Other").uid))
+        }
+    }
+
+    @Test fun skipNearlyIdenticalShelvesAndKeepPagingFromChangingTheOrder() {
+        val existing = listOf(setOf("a", "b", "c", "d", "e"))
+        assertFalse(HouseholdDemand.distinctShelf(listOf("b", "a", "e", "c", "x"), existing))
+        assertTrue(HouseholdDemand.distinctShelf(listOf("a", "e", "x", "y"), existing))
+        assertFalse(HouseholdDemand.distinctShelf(listOf("x", "x", "y"), existing))
+        val firstPage = (1..12).map { it.toString() }
+        assertFalse(HouseholdDemand.distinctShelf(firstPage + "next", listOf(firstPage.toSet())))
     }
 
     @Test fun episodesNeedAnExplicitProviderGroup() {

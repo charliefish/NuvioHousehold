@@ -65,13 +65,13 @@ def main():
     require('pages.ON_DEMAND -> if (onDemandInSidebar) DrawerItem(route = Screen.OnDemand.route' in main,
             'Keep the original On Demand destination')
     source(CUSTOM / 'HouseholdDefaults.kt', 'openOn = "HOME"', 'sportsInSidebar = true',
-           'sideMenuOrder = "home,livetv,sports,ondemand,recordings,search,library,discover,calendar,curio,youtube,music"',
-           'sideMenuHidden = "youtube,music"', 'showProgramTimes = true', 'use24HourClock = true',
+           'sideMenuOrder = "home,livetv,sports,ondemand,recordings,search,library,youtube,discover,calendar,curio,music"',
+           'sideMenuHidden = "music"', 'showProgramTimes = true', 'use24HourClock = true',
            'openFullscreenOnSelect = true', 'rememberLastGroup = true', 'autoPlayLastChannel = false',
            'resumeLastInPreview = false')
     source(JAVA / 'livetv/data/LiveTvPreferences.kt', 'val d = HouseholdDefaults.liveTv',
            'SportsSettings(showInSidebar = HouseholdDefaults.sportsInSidebar)',
-           'p[Keys.householdMenuV1] = true')
+           'p[Keys.householdMenuV1] = true', 'p[Keys.householdMenuV2] = true')
     require('HouseholdSports.DRAWER_VISIT' in main and main.count('startSportsVisit()') == 3,
             'Reset Sports on menu selection and reselection')
     source(JAVA / 'ui/navigation/NuvioNavHost.kt', 'HouseholdSports.DRAWER_VISIT',
@@ -111,7 +111,8 @@ def main():
     demand = source(vod / 'OnDemandHomeScreen.kt', 'viewModel.status.collectAsStateWithLifecycle()',
            'status.loading -> R.string.household_vod_loading', 'R.string.household_vod_empty',
            'R.string.household_vod_error', 'R.string.household_vod_back',
-           'if (hasMovies && hasSeries)', 'HouseholdDemand.isRoot(it.catalogId)',
+           'if (hasMovies && hasSeries)', 'HouseholdBrowse.shelves(state, shownKind, wantedType)', 'HouseholdBrowse.illustrated(',
+           'focusedPosterBackdropTrailerEnabled = false', 'householdBrowse = true',
            'HouseholdDemand.collection(shownKind)', 'it.type == wantedType',
            'viewModel.continueTarget(metaId)', 'TopButton(Icons.Default.Search')
     require(all(t not in demand for t in ('TidySwitch(', 'ManageVodGroupsPanel(', 'Icons.Default.Tune')),
@@ -119,6 +120,9 @@ def main():
     source(vod / 'OnDemandViewModel.kt', 'HouseholdDemand.RESUME', 'HouseholdDemand.RECENT',
            'HouseholdDemand.NEW', 'repository.withQualityHints(', 'VodHomeIds.continueMetaId(item.uid)',
            'TidyFilter(onlyGroups =', 'user.hidesVodCategory', 'ParentalControls.isLocked')
+    source(vod / 'HouseholdBrowse.kt', 'HouseholdDemand.isRoot(it.catalogId)', 'HouseholdDemand.genreOrder(kind)',
+           'HouseholdDemand.MIN_UHD', 'folder.textCardLocked', 'TidyIds.ADULT_FOLDER', 'it.type == type')
+    source(vod / 'OnDemandViewModel.kt', 'tidyExclude + tidyAdult', 'TidyFilter(onlyUhd = true)', 'visibleGroupCovers(ordinary)')
     source(vod / 'OnDemandHome.kt', 'HouseholdVodTitle.label(', 'item.has4kCopy')
     source(vod / 'OnDemandProviderDialog.kt', 'OnDemandVersionPicker(', 'viewModel.movieUrl(v.item)',
            'item.displayLabel()')

@@ -119,9 +119,28 @@ class HouseholdPolicyTest {
         assertTrue(HouseholdDefaults.sportsInSidebar && defaults.onDemandEnabled && defaults.onDemandInSidebar)
         val pages = com.nuvio.tv.livetv.calendar.SideMenuPages
         val hidden = pages.hidden(defaults.sideMenuHidden)
-        assertEquals(setOf(pages.YOUTUBE, pages.MUSIC), hidden)
-        val visible = setOf(pages.HOME, pages.LIVE_TV, pages.SPORTS, pages.ON_DEMAND, pages.SEARCH, pages.LIBRARY)
-        assertEquals(visible.toList(), pages.order(defaults.sideMenuOrder).filter { it in visible })
+        assertEquals(setOf(pages.MUSIC), hidden)
+        val visible = listOf(pages.HOME, pages.LIVE_TV, pages.SPORTS, pages.ON_DEMAND, pages.SEARCH, pages.LIBRARY, pages.YOUTUBE)
+        val order = pages.order(defaults.sideMenuOrder)
+        assertEquals(visible, order.filter { it in visible && it !in hidden })
+        assertEquals(pages.YOUTUBE, order[order.indexOf(pages.LIBRARY) + 1])
+    }
+
+    @Test fun oneTubeRestoredForOriginalHouseholdMenu() {
+        val oldOrder = "home,livetv,sports,ondemand,recordings,search,library,discover,calendar,curio,youtube,music"
+        val migrated = HouseholdDefaults.menuOrderV2(oldOrder)
+        assertEquals(HouseholdDefaults.liveTv.sideMenuOrder, migrated)
+        assertEquals(migrated, HouseholdDefaults.menuOrderV2(migrated))
+        assertEquals("music", HouseholdDefaults.menuHiddenV2("youtube,music"))
+        assertEquals("music", HouseholdDefaults.menuHiddenV2("music"))
+    }
+
+    @Test fun oneTubeUpgradePreservesCustomOrderAndProfileChoices() {
+        val saved = "home,library,search,sports,youtube,music"
+        assertEquals(saved, HouseholdDefaults.menuOrderV2(saved))
+        for (hidden in listOf("", "youtube", "youtube,music,calendar", "calendar,music")) {
+            assertEquals(hidden, HouseholdDefaults.menuHiddenV2(hidden))
+        }
     }
 
     @Test fun householdGuideOnFirstUse() {

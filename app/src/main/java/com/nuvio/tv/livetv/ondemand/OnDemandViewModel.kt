@@ -734,6 +734,7 @@ class OnDemandViewModel @Inject constructor(
             }
             val tidyOn = user.vodTidy
             var collections: List<com.nuvio.tv.domain.model.Collection> = emptyList()
+            val extraShelves = linkedSetOf<String>()
             if (tidyOn) {
                 // Tidy View: Trending rows and the Genres / Directors folders instead of the groups.
                 val tidyVisible = ordered.filter { c ->
@@ -771,10 +772,22 @@ class OnDemandViewModel @Inject constructor(
                 newGroups = ordinary.filter { HouseholdDemand.isNewGroup(it.kind, it.name) }
                 resumeItems = continueWatching(user, settings.value, 200, providerGroups)
                 val kinds = ordinary.map { it.kind }.distinct()
+                val covers = tidyTry { repository.visibleGroupCovers(ordinary) }.orEmpty()
+                // If genre tags are missing, use a few real named categories. All others
+                // stay lazy. Only groups that passed visibility and parental checks qualify.
+                for (k in kinds) {
+                    val available = built.groups.count { it.kind == k && TidyIds.genreOf(it) != null }
+                    val need = (HouseholdDemand.MAX_SHELVES - available).coerceAtLeast(0)
+                    ordinary.asSequence().filter { it.kind == k && it.count >= 3 && it !in newGroups }
+                        .filter { title(it).isNotBlank() }
+                        .distinctBy { title(it).trim().lowercase() }
+                        .take(need).forEach { extraShelves += it.uid }
+                }
                 val primary = buildList {
                     for (k in kinds) {
                         add(HouseholdDemand.row(k, HouseholdDemand.RESUME, str(R.string.continue_watching)))
                         add(HouseholdDemand.row(k, HouseholdDemand.RECENT, str(R.string.collections_editor_sort_recently_added)))
+                        add(HouseholdDemand.row(k, HouseholdDemand.UHD, str(R.string.household_vod_uhd)))
                     }
                     addAll(built.groups)
                     for (k in kinds) if (newGroups.any { it.kind == k }) {
@@ -791,6 +804,8 @@ class OnDemandViewModel @Inject constructor(
                         folders = ordinary.filter { it.kind == k }.map { c ->
                             com.nuvio.tv.domain.model.CollectionFolder(
                                 id = c.uid, title = title(c),
+                                coverImageUrl = covers[c.uid], heroBackdropUrl = covers[c.uid],
+                                heroTypeText = str(R.string.web_tab_collections),
                                 tileShape = com.nuvio.tv.domain.model.PosterShape.LANDSCAPE,
                                 textCardTint = TidyGenres.tint(null)
                             )
@@ -811,7 +826,7 @@ class OnDemandViewModel @Inject constructor(
             // The first page of every group (each a quick read from the device's catalog).
             for ((c, _) in homeGroups) {
                 // Collections can contain hundreds of provider categories. Page each on first open.
-                if (c.uid in providerGroups) continue
+                if (c.uid in providerGroups && c.uid !in extraShelves) continue
                 val (sort, seed) = sortOf(c.uid)
                 val raw = readHomePage(c, HOME_PAGE, 0, sort, seed)
                 val page = dedupe(emptyList(), raw, includeCopies = c.id != HouseholdDemand.RESUME)
@@ -822,7 +837,7 @@ class OnDemandViewModel @Inject constructor(
             }
             _home.value = VodHomeState(
                 rows = buildHomeRows(), groups = entries, loading = false,
-                tidy = tidyOn, collections = collections, emptyFolders = emptyFolders()
+                tidy = tidyOn, collections = collections, emptyFolders = emptyFolders(), extraShelves = extraShelves
             )
             homeVersion = versionAtStart
             enrichHome()
@@ -973,7 +988,7 @@ class OnDemandViewModel @Inject constructor(
             val name = shown(g)
             kinds.forEach { k ->
                 if (counts[k]!![g.bit] > 0) {
-                    val c = TidyIds.genre(k, g.key, str(if (k == VodKind.SERIES) R.string.iptv_od_trending_genre_series else R.string.iptv_od_trending_genre_movies, name))
+                    val c = TidyIds.genre(k, g.key, name)
                     groups += c
                     extra[c.uid] = stamp
                 }
@@ -1134,6 +1149,10 @@ class OnDemandViewModel @Inject constructor(
         if (!TidyIds.isTidy(c)) return repository.items(c.kind, c, emptySet(), false, limit, offset, sort, merge = merge, seed = seed)
         when (c.id) {
             HouseholdDemand.RESUME -> return resumeItems.filter { it.kind == c.kind }.drop(offset).take(limit)
+            HouseholdDemand.UHD -> return repository.items(
+                c.kind, null, tidyExclude + tidyAdult, true, limit, offset, VodSort.RECENTLY_ADDED,
+                merge = true, playlist = tidyPlaylist, tidy = TidyFilter(onlyUhd = true)
+            )
             HouseholdDemand.RECENT, HouseholdDemand.NEW -> return repository.items(
                 c.kind, null, tidyExclude + tidyAdult, true, limit, offset, VodSort.RECENTLY_ADDED,
                 merge = merge, playlist = tidyPlaylist,

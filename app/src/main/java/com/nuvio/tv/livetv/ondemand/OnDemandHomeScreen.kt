@@ -189,14 +189,17 @@ fun OnDemandHomeScreen(
         val id = folderId ?: return@LaunchedEffect
         if (folderRowIds.isEmpty()) folderId = null
     }
-    val rows = remember(state.rows, wantedType, tidyOn, inFolder, folderRowIds) {
+    val rows = remember(state.rows, state.extraShelves, wantedType, tidyOn, inFolder, folderRowIds) {
         when {
             inFolder -> folderRowIds.mapNotNull { uid -> state.rows.firstOrNull { it.catalogId == uid } }
-            tidyOn -> state.rows.filter { it.type == wantedType && HouseholdDemand.isRoot(it.catalogId) }
+            tidyOn -> HouseholdBrowse.shelves(state, shownKind, wantedType)
             else -> state.rows.filter { it.type == wantedType }
         }
     }
-    val collections = remember(tidyOn, inFolder, shownKind, tabIds, state.collections, state.emptyFolders) {
+    val tabRows = remember(state.rows, wantedType) {
+        state.rows.filter { it.type == wantedType }.associateBy { it.catalogId }
+    }
+    val collections = remember(tidyOn, inFolder, shownKind, tabRows, state.collections, state.emptyFolders) {
         if (!tidyOn || inFolder) emptyList() else state.collections.mapNotNull { collection ->
             val folders = when (collection.id) {
                 HouseholdDemand.collection(shownKind) -> collection.folders.filterNot { it.id in state.emptyFolders }
@@ -205,7 +208,9 @@ fun OnDemandHomeScreen(
                 }
                 else -> emptyList()
             }
-            if (folders.isEmpty()) null else collection.copy(folders = folders)
+            if (folders.isEmpty()) null else HouseholdBrowse.illustrated(
+                collection.copy(folders = folders), tabRows, viewModel::tidyFolderRows
+            )
         }
     }
     fun switchTo(k: VodKind) {
@@ -261,7 +266,7 @@ fun OnDemandHomeScreen(
                     catalogRows = rows,
                     continueWatchingItems = emptyList(),
                     upcomingItems = emptyList(),
-                    useLandscapePosters = base.modernLandscapePostersEnabled,
+                    useLandscapePosters = false,
                     showCatalogTypeSuffix = false,
                     showFullReleaseDate = base.showFullReleaseDate,
                     showImdbRatings = base.homeImdbRatingsVisibility.showRatings,
@@ -286,9 +291,11 @@ fun OnDemandHomeScreen(
         isLoading = state.loading,
         error = null,
         modernHomePresentation = modernPresentation,
+        // Keep tall artwork uncropped in the catalogues. Collections remain wide.
+        modernLandscapePostersEnabled = false,
         heroEnrichmentEnabled = false,
         // No trailers while leaving the page (see trailersActive).
-        focusedPosterBackdropTrailerEnabled = base.focusedPosterBackdropTrailerEnabled && trailersActive,
+        focusedPosterBackdropTrailerEnabled = false,
         catalogAddonNameEnabled = false,
         catalogTypeSuffixEnabled = false
     )
@@ -536,6 +543,7 @@ fun OnDemandHomeScreen(
                 )
                 HomeLayout.MODERN -> ModernHomeContent(
                     uiState = ui,
+                    householdBrowse = true,
                     modernPresentation = modernPresentation,
                     focusState = focusState,
                     // On Demand has no hero enrichment: always empty, as before Nuvio made these State.

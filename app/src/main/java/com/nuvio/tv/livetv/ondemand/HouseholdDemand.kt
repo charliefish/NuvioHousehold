@@ -5,7 +5,28 @@ internal object HouseholdDemand {
     const val RESUME = "house_resume"
     const val RECENT = "house_recent"
     const val NEW = "house_new"
-    private val fixed = setOf(RESUME, RECENT, NEW)
+    const val UHD = "house_uhd"
+    private val fixed = setOf(RESUME, RECENT, NEW, UHD)
+    const val MIN_UHD = 4
+    const val MAX_SHELVES = 6
+
+    // Kind-specific IDs are also used by See All and by the genre folders.
+    fun genreOrder(kind: VodKind): List<String> {
+        val first = if (kind == VodKind.MOVIE)
+            listOf("action", "comedy", "thriller", "drama", "scifi", "family")
+        else listOf("drama", "crime", "comedy", "documentary", "action", "reality")
+        return (first + TidyGenres.ALL.map { it.key }).distinct().map { TidyIds.genre(kind, it, "").uid }
+    }
+
+    // Reject a repeated shelf even when it is offered under a different category name.
+    // Compare only the leading titles so paging never changes the selected shelves.
+    fun distinctShelf(first: List<String>, previous: List<Set<String>>): Boolean {
+        val ids = first.take(12).toSet()
+        return ids.size >= 3 && previous.none { other ->
+            val same = ids.count { it in other }
+            same * 5 >= maxOf(ids.size, other.size) * 4
+        }
+    }
 
     fun collection(kind: VodKind) = "house_collections:" + kind.key
     fun row(kind: VodKind, id: String, name: String) = VodCategory(TidyIds.PLAYLIST, kind, id, name, 0)

@@ -98,7 +98,10 @@ sealed class ModernPayload {
         val heroBackdropUrl: String?,
         val heroVideoUrl: String?,
         val titleLogoUrl: String?,
-        val coverEmoji: String? = null
+        val coverEmoji: String? = null,
+        // Only On Demand folders carry a tint. Regular home collections keep their own layout.
+        val browseTint: Long? = null,
+        val textCardLocked: Boolean = false
     ) : ModernPayload()
 }
 
@@ -601,8 +604,12 @@ internal fun buildCollectionFolderItem(
     // when no cover image is available.
     // GIF URL is only used as an animated overlay on focus (when focusGifEnabled is true).
     // Don't use it as a static poster — it would still animate via Coil's GIF decoder.
-    val imageUrl = firstNonBlank(folder.coverImageUrl, collection.backdropImageUrl)
-    val heroBackdrop = firstNonBlank(folder.heroBackdropUrl, folder.coverImageUrl, collection.backdropImageUrl)
+    val browseTint = householdFolderTint(collection.id, folder)
+    val suppressArt = browseTint != null && (folder.textCardLocked ||
+        folder.id == com.nuvio.tv.livetv.ondemand.TidyIds.ADULT_FOLDER)
+    val imageUrl = if (suppressArt) null else firstNonBlank(folder.coverImageUrl, collection.backdropImageUrl)
+    val heroBackdrop = if (suppressArt) null else firstNonBlank(folder.heroBackdropUrl, folder.coverImageUrl, collection.backdropImageUrl)
+    val details = folder.takeIf { browseTint != null && !suppressArt }
 
     return ModernCarouselItem(
         key = "collection_${collection.id}_${folder.id}_$occurrence",
@@ -611,10 +618,11 @@ internal fun buildCollectionFolderItem(
         imageUrl = imageUrl,
         heroPreview = HeroPreview(
             title = if (folder.hideTitle) "" else title,
-            logo = folder.titleLogoUrl,
-            description = null,
-            contentTypeText = null,
-            yearText = null,
+            logo = if (suppressArt) null else folder.titleLogoUrl,
+            description = details?.heroDescription,
+            contentTypeText = details?.heroTypeText,
+            yearText = details?.heroYearText,
+            countryText = details?.heroPlaceText,
             imdbText = null,
             genres = emptyList<String>().asStable(),
             poster = imageUrl,
@@ -629,11 +637,13 @@ internal fun buildCollectionFolderItem(
             posterShape = folder.tileShape,
             focusGlowEnabled = collection.focusGlowEnabled,
             focusGifEnabled = folder.focusGifEnabled,
-            focusGifUrl = folder.focusGifUrl,
-            heroBackdropUrl = folder.heroBackdropUrl,
-            heroVideoUrl = folder.heroVideoUrl,
-            titleLogoUrl = folder.titleLogoUrl,
-            coverEmoji = folder.coverEmoji
+            focusGifUrl = if (suppressArt) null else folder.focusGifUrl,
+            heroBackdropUrl = if (suppressArt) null else folder.heroBackdropUrl,
+            heroVideoUrl = if (suppressArt) null else folder.heroVideoUrl,
+            titleLogoUrl = if (suppressArt) null else folder.titleLogoUrl,
+            coverEmoji = folder.coverEmoji,
+            browseTint = browseTint,
+            textCardLocked = folder.textCardLocked
         )
     )
 }

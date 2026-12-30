@@ -110,7 +110,8 @@ data class TidyFilter(
     val adult: Boolean = false,
     val adultGroups: Set<String> = emptySet(),
     val adultTitles: Boolean = false,
-    val onlyGroups: List<VodCategory>? = null
+    val onlyGroups: List<VodCategory>? = null,
+    val onlyUhd: Boolean = false
 )
 
 /** An episode listed in an M3U playlist (series built from the playlist's own entries). */
@@ -1110,6 +1111,14 @@ class OnDemandDatabase @Inject constructor(@ApplicationContext private val appCo
             args += playlist
         }
         if (tidy != null) {
+            // Filter before grouping so a labelled copy is retained even if the first
+            // copy in a merged set was HD. Keep the same playlist, profile and adult filters.
+            if (tidy.onlyUhd) {
+                val padded = "(' ' || UPPER(name) || ' ')"
+                where.append(listOf("4K", "UHD", "2160P").joinToString(" OR ", " AND (", ")") {
+                    "$padded GLOB '*[^A-Z0-9]${it}[^A-Z0-9]*'"
+                })
+            }
             tidy.onlyGroups?.let { groups ->
                 val picks = groups.filter { it.kind == kind }
                 if (picks.isEmpty()) return emptyList()
@@ -1443,6 +1452,28 @@ class OnDemandDatabase @Inject constructor(@ApplicationContext private val appCo
         }
 
     /** Category names by id, for describing versions. */
+    /** One small indexed read per visible group. Never read or decode every poster. */
+    internal fun visibleGroupCovers(groups: List<VodCategory>, hideForeign: Boolean): Map<String, String> {
+        if (groups.isEmpty()) return emptyMap()
+        val sql = "SELECT icon FROM items WHERE kind=? AND pl=? AND cat=? " +
+            "AND IFNULL(ad,0)=0 AND icon IS NOT NULL AND TRIM(icon) <> '' " +
+            (if (hideForeign) "AND fl IS NULL " else "") + "LIMIT 1"
+        return buildMap {
+            readableDatabase.compileStatement(sql).use { stmt ->
+                for (group in groups) {
+                    stmt.bindString(1, group.kind.key)
+                    stmt.bindString(2, group.playlistId)
+                    stmt.bindString(3, group.id)
+                    try {
+                        stmt.simpleQueryForString()?.let { put(group.uid, it) }
+                    } catch (_: android.database.sqlite.SQLiteDoneException) {
+                        // This folder uses the illustrated fallback.
+                    }
+                }
+            }
+        }
+    }
+
     fun categoryNames(playlistId: String, kind: VodKind): Map<String, String> {
         val out = HashMap<String, String>()
         readableDatabase.rawQuery("SELECT id, name FROM categories WHERE pl = ? AND kind = ?", arrayOf(playlistId, kind.key)).use { c ->

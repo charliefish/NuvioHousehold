@@ -21,11 +21,22 @@ object HouseholdDefaults {
     // Tidy belongs to the profile. Earlier versions represented off by removing its key.
     internal fun tidyOnDemand(saved: String?) = saved != "0"
 
+    // The order is shared, but a profile may have its own set of hidden pages.
+    // Upgrade the original 1.0.3 values independently to preserve customised menus.
+    internal fun menuOrderV2(saved: String): String = when (saved) {
+        "home,livetv,sports,ondemand,recordings,search,library,discover,calendar,curio,youtube,music" ->
+            liveTv.sideMenuOrder
+        else -> saved
+    }
+
+    internal fun menuHiddenV2(saved: String): String =
+        if (saved == "youtube,music") liveTv.sideMenuHidden else saved
+
     val liveTv by lazy {
         LiveTvSettings(
             openOn = "HOME",
-            sideMenuOrder = "home,livetv,sports,ondemand,recordings,search,library,discover,calendar,curio,youtube,music",
-            sideMenuHidden = "youtube,music",
+            sideMenuOrder = "home,livetv,sports,ondemand,recordings,search,library,youtube,discover,calendar,curio,music",
+            sideMenuHidden = "music",
             onDemandInSidebar = true,
             onDemandEnabled = true,
             onDemandPlayDirect = true,
