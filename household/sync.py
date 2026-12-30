@@ -13,7 +13,7 @@ from urllib.request import urlopen
 UPSTREAM = "zoga2o3-ops/Nuvio-One"
 PIN = "household/sync-release.json"
 PROTECTED = (
-    ".github", "household", "keystore", ".gitmodules", ".gitattributes",
+    ".github", "household", "keystore", ".gitmodules", ".gitattributes", "libmpv-android",
     "app/src/main/java/com/nuvio/tv/household", "app/src/test/java/com/nuvio/tv/household",
     "app/src/main/res/values/household_strings.xml",
 )

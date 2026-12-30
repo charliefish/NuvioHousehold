@@ -54,7 +54,7 @@ class TestSync(unittest.TestCase):
         sync.git('tag', 'v1')
         self.next = revision('next', {'player': 'new', 'other': 'new',
                                       '.github/workflows/test.yml': 'ignore',
-                                      'household/config': 'ignore', 'keystore/bad': 'ignore', LOGIN: 'upstream replacement',
+                                      'household/config': 'ignore', 'keystore/bad': 'ignore', 'libmpv-android': 'ignore', LOGIN: 'upstream replacement',
                                       UNIT: 'upstream test'})
         sync.git('tag', 'v2')
         sync.git('tag', 'wrong', self.next)
@@ -71,6 +71,7 @@ class TestSync(unittest.TestCase):
         sync.git('read-tree', '--reset', '-u', tree)
         self.assertEqual(Path('player').read_text(), 'new')
         self.assertEqual(Path('other').read_text(), 'new')
+        self.assertFalse(Path('libmpv-android').exists())
         self.assertEqual(Path('home').read_text(), 'custom')
         self.assertEqual(Path('household/config').read_text(), 'local')
         self.assertEqual(Path('.github/workflows/own.yml').read_text(), 'local')

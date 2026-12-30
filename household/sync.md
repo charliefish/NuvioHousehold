@@ -8,7 +8,7 @@ Once installed in your own GitHub repository with Actions enabled, `.github/work
 
 The verifier fetches the two tags, validates the older tag's commit against the pin and applies the changes between their trees with a three-way patch. Both upstream tags must still exist. The downstream project can have independent or shallow history. Downstream-only files stay intact. The patch excludes the following paths. Review changes there separately.
 
-- `.github/`, `household/`, `keystore/`, `.gitmodules` and the root `.gitattributes`
+- `.github/`, `household/`, `keystore/`, `.gitmodules` the root `.gitattributes` and the unused `libmpv-android` submodule reference
 - The `com/nuvio/tv/household` directories under `app/src/main/java` and `app/src/test/java`
 - `app/src/main/res/values/household_strings.xml`
 
