@@ -4,7 +4,7 @@ A modified edition of [Nuvio One](https://github.com/zoga2o3-ops/Nuvio-One) for 
 
 ## Installing and updating
 
-Use the signed **universal APK** from [Household releases](https://github.com/charliefish/NuvioHousehold/releases) for a first install. If there are no signed releases yet, wait for the first one. The original app and local debug builds have different package identities.
+Install the [latest signed universal APK](https://github.com/charliefish/NuvioHousehold/releases/latest/download/Household.apk) on your Android TV. This link follows the latest published Household release. [All versions and source files](https://github.com/charliefish/NuvioHousehold/releases) are also available. The original app and local debug builds have different package identities.
 
 After signing in, choose **Update** on Home when a new release is available. Android may ask for installation permission or confirmation. **Later** defers the reminder until a fresh start or the next check after six hours. The app keeps playing when you leave Home.
 

@@ -223,6 +223,18 @@ class TestRelease(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sync.release_settings('https://tv.example.org', bad)
 
+    def test_downloader_alias_is_signed_before_publication(self):
+        workflow = (ROOT / '.github/workflows/household-release.yml').read_text()
+        steps = ['"$signer" verify --print-certs "$signed"',
+                 'cp "out/NuvioOne-$VERSION-universal.apk" out/Household.apk',
+                 'cmp "out/NuvioOne-$VERSION-universal.apk" out/Household.apk',
+                 'gh release create "$VERSION"', 'length == 7 and any',
+                 'gh release edit "$VERSION"']
+        positions = [workflow.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+        selector = (ROOT / 'app/src/full/java/com/nuvio/tv/updater/AbiSelector.kt').read_text()
+        self.assertIn('if (!lower.startsWith("nuvioone-")) return false', selector)
+
     def test_build_and_signing_jobs_are_separate(self):
         workflow = (ROOT / '.github/workflows/household-release.yml').read_text()
         build, release = workflow.split('\n  release:\n')

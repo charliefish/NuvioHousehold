@@ -181,6 +181,9 @@ jobs:
           done <<< "$tags"
           refs="$(gh api "repos/$repo/git/matching-refs/tags/$VERSION" --jq '.[].ref')"
           if grep -Fxq "refs/tags/$VERSION" <<< "$refs"; then exit 1; fi
+          # Downloader needs a fixed name. Keep it outside the in-app NuvioOne- prefix.
+          cp "out/NuvioOne-$VERSION-universal.apk" out/Household.apk
+          cmp "out/NuvioOne-$VERSION-universal.apk" out/Household.apk
           gh release create "$VERSION" --repo "$repo" --target "$GITHUB_SHA" --draft \
             --title "Nuvio Household $VERSION" --notes "Household edition based on Nuvio One $upstream. Source and notices attached. Commit $GITHUB_SHA." out/*
           id="$(gh release view "$VERSION" --repo "$repo" --json databaseId --jq .databaseId)"
@@ -188,7 +191,7 @@ jobs:
           for asset in out/*; do
             digest="$(sha256sum "$asset" | cut -d' ' -f1)"
             jq -e --arg name "$(basename "$asset")" --arg digest "sha256:$digest" \
-              'length == 6 and any(.[]; .name == $name and .digest == $digest and .state == "uploaded")' "$RUNNER_TEMP/assets.json"
+              'length == 7 and any(.[]; .name == $name and .digest == $digest and .state == "uploaded")' "$RUNNER_TEMP/assets.json"
           done
           check_head
           gh release edit "$VERSION" --repo "$repo" --draft=false --latest
