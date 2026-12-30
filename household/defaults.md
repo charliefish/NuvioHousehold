@@ -37,7 +37,7 @@ Today follows the device clock and time zone. A match still live after midnight 
 
 ## Discover
 
-Open a title, then press Play or choose an episode. Only Discover uses this automatic match. A known catalogue ID or the same title and release year is required. Conflicting IDs, ambiguous titles, missing episodes and unavailable catalogues fall back to manual selection. An episode must match both season and episode number. Visible matches are ranked using the available quality information, with 4K ahead of Full HD and HD. Catalogue labels cannot guarantee actual playback resolution. Hold OK on Play to pick manually. Your provider and parental controls still apply. Home and On Demand keep their version picker.
+Open a title, then press Play or choose an episode. Only Discover uses this automatic match. A known catalogue ID or the same title and release year is required. Conflicting IDs, ambiguous titles, missing episodes and unavailable catalogues fall back to manual selection. An episode must match both season and episode number. Numbers inferred from list order stay manual. Previously marked broken links are skipped. Visible matches are ranked using the available quality information, with 4K ahead of Full HD and HD. Catalogue labels cannot guarantee actual playback resolution. Hold OK on Play to pick manually. Your provider and parental controls still apply. Home and On Demand keep their version picker.
 
 ## On Demand
 

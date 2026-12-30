@@ -92,8 +92,22 @@ data class VodEpisode(
     val url: String,
     val tech: VodTech? = null,
     val stalkerRef: com.nuvio.stalker.StalkerStreamRef? = null,
-    val playlistId: String = ""
+    val playlistId: String = "",
+    /** True only when the provider supplied both numbers, independent of list order. */
+    @Transient val explicitNumbering: Boolean = false
 )
+
+internal fun selectSourceEpisode(
+    episodes: List<VodEpisode>, season: Int, episode: Int, discover: Boolean
+): VodEpisode? {
+    val exact = episodes.firstOrNull {
+        it.season == season && it.episode == episode && (!discover || it.explicitNumbering)
+    }
+    if (exact != null || discover) return exact
+    // The manual picker also supports daily shows listed as a single season.
+    return episodes.takeIf { list -> list.map { it.season }.distinct().size == 1 }
+        ?.firstOrNull { it.episode == episode }
+}
 
 /** What the provider says about a movie or series (for the fallback detail screen). */
 data class VodInfo(
@@ -547,12 +561,15 @@ class OnDemandRepository @Inject constructor(
     /** An episode entry: its show, season and episode ("Show S01E02", "Show 1x02", or a /series/ link). */
     private class EpisodeName(val show: String, val season: Int, val episode: Int?)
 
+    private fun episodeTag(name: String, seriesLink: Boolean): MatchResult? =
+        EPISODE_TAG.find(name) ?: if (seriesLink) EPISODE_X_TAG.find(name) else null
+
     private fun episodeName(e: M3uVodEntry): EpisodeName? {
         // Xtream-style links say which it is: /movie/ is always a movie (even with "S01E01" in
         // its name); "1x02" only counts on a /series/ link ("10x10" is a film's name).
         if (MOVIE_LINK.containsMatchIn(e.url)) return null
         val seriesLink = SERIES_LINK.containsMatchIn(e.url)
-        val m = EPISODE_TAG.find(e.name) ?: if (seriesLink) EPISODE_X_TAG.find(e.name) else null
+        val m = episodeTag(e.name, seriesLink)
         if (m != null) {
             val show = e.name.substring(0, m.range.first).trim().trimEnd('-', '|', ':', '.', '_', '(', '[').trim()
             return EpisodeName(show.ifEmpty { e.name }, m.groupValues[1].toIntOrNull() ?: 1, m.groupValues[2].toIntOrNull())
@@ -618,11 +635,15 @@ class OnDemandRepository @Inject constructor(
     private fun m3uInfo(item: VodItem, pl: PlaylistSource): VodInfo {
         if (item.kind == VodKind.MOVIE) return VodInfo(plot = null, cover = item.icon, backdrop = null, genre = null, releaseDate = item.year?.toString(), durationText = null)
         val episodes = runCatching { db.m3uEpisodes(pl.id, item.id) }.getOrDefault(emptyList()).map { r ->
+            // Older rows can contain ordinals. Check the original tag against both stored numbers.
+            val tag = episodeTag(r.title, SERIES_LINK.containsMatchIn(r.url))
             VodEpisode(
                 season = r.season, episode = r.episode,
                 id = STREAM_ID.find(r.url)?.groupValues?.get(1) ?: r.url.hashCode().toUInt().toString(),
                 ext = M3U_EXT.find(r.url)?.groupValues?.get(1)?.lowercase() ?: "mp4",
-                title = r.title, plot = null, image = r.image, url = resolvePlaylistEntry(pl.url, r.url), playlistId = pl.id
+                title = r.title, plot = null, image = r.image, url = resolvePlaylistEntry(pl.url, r.url), playlistId = pl.id,
+                explicitNumbering = tag != null && !MOVIE_LINK.containsMatchIn(r.url) &&
+                    tag.groupValues[1].toIntOrNull() == r.season && tag.groupValues[2].toIntOrNull() == r.episode
             )
         }
         return VodInfo(plot = null, cover = item.icon, backdrop = null, genre = null, releaseDate = item.year?.toString(), durationText = null, episodes = episodes)
@@ -1041,10 +1062,15 @@ class OnDemandRepository @Inject constructor(
                 for ((episodeIndex, episode) in client.episodes(season).withIndex()) {
                     val episodeRef = episode.stream.copy(sourceIdentity = identity)
                     val number = episode.number ?: episodeIndex + 1
-                    episodes += VodEpisode(season.number ?: episode.seasonNumber ?: seasonIndex + 1,
+                    val providerSeason = season.number ?: episode.seasonNumber
+                    // Stalker VOD can use the row ID as a missing episode selector.
+                    val idFallback = season.variant == com.nuvio.stalker.StalkerSeriesVariant.VOD &&
+                        episodeRef.seriesSelector == episode.id
+                    episodes += VodEpisode(providerSeason ?: seasonIndex + 1,
                         number, episode.id, "", episode.title.ifBlank { "Episode $number" }, episode.plot, episode.poster,
                         com.nuvio.stalker.StalkerPlaybackLocator(pl.id, episodeRef).encode(),
-                        stalkerRef = episodeRef, playlistId = pl.id)
+                        stalkerRef = episodeRef, playlistId = pl.id,
+                        explicitNumbering = providerSeason != null && episode.number != null && !idFallback)
                 }
             }
         }
@@ -1075,15 +1101,17 @@ class OnDemandRepository @Inject constructor(
         json.optJSONObject("episodes")?.let { byseason ->
             byseason.keys().forEach { seasonKey ->
                 val arr = byseason.optJSONArray(seasonKey) ?: return@forEach
+                val groupSeason = seasonKey.toIntOrNull()
                 for (i in 0 until arr.length()) {
                     val e = arr.optJSONObject(i) ?: continue
                     val id = e.optString("id").ifBlank { continue }
                     val ext = e.optString("container_extension").ifBlank { "mp4" }
-                    val season = e.optString("season").toIntOrNull() ?: seasonKey.toIntOrNull() ?: 1
-                    val num = e.optString("episode_num").toIntOrNull() ?: (i + 1)
+                    val providerSeason = e.optString("season").toIntOrNull() ?: groupSeason
+                    val providerNumber = e.optString("episode_num").toIntOrNull()
+                    val num = providerNumber ?: (i + 1)
                     val einfo = e.optJSONObject("info")
                     episodes += VodEpisode(
-                        season = season,
+                        season = providerSeason ?: 1,
                         episode = num,
                         id = id,
                         ext = ext,
@@ -1093,7 +1121,9 @@ class OnDemandRepository @Inject constructor(
                         url = directStreamLink(e.optString("direct_source"), base)
                             ?: directStreamLink(einfo?.optString("direct_source"), base)
                             ?: (episodePrefix + streamFile(id, ext)),
-                        tech = einfo?.let { parseTech(it) }
+                        tech = einfo?.let { parseTech(it) },
+                        explicitNumbering = providerSeason != null && providerNumber != null &&
+                            (groupSeason == null || groupSeason == providerSeason)
                     )
                 }
             }
@@ -1284,8 +1314,8 @@ class OnDemandRepository @Inject constructor(
                 batch.groupBy { it.playlistId }.map { (plId, items) ->
                     async {
                         val pl = playlists[plId] ?: return@async emptyList<OnDemandSource>()
-                        if (pl.isStalker) items.mapNotNull { sourceOf(it, pl, kind, season, episode) }
-                        else items.map { item -> async { sourceOf(item, pl, kind, season, episode) } }.awaitAll().filterNotNull()
+                        if (pl.isStalker) items.mapNotNull { sourceOf(it, pl, kind, season, episode, discover) }
+                        else items.map { item -> async { sourceOf(item, pl, kind, season, episode, discover) } }.awaitAll().filterNotNull()
                     }
                 }.awaitAll().flatten()
             }
@@ -1300,7 +1330,9 @@ class OnDemandRepository @Inject constructor(
     }
 
     /** One provider copy for the stream list, or null when it doesn't have that movie or episode. */
-    private suspend fun sourceOf(item: VodItem, pl: PlaylistSource, kind: VodKind, season: Int?, episode: Int?): OnDemandSource? {
+    private suspend fun sourceOf(
+        item: VodItem, pl: PlaylistSource, kind: VodKind, season: Int?, episode: Int?, discover: Boolean
+    ): OnDemandSource? {
         val headers = if (pl.effectiveUserAgent.isNotBlank()) mapOf("User-Agent" to pl.effectiveUserAgent) else emptyMap()
         if (kind == VodKind.MOVIE) {
             val url = movieUrl(item) ?: return null
@@ -1320,12 +1352,7 @@ class OnDemandRepository @Inject constructor(
         }
         if (season == null || episode == null) return null
         val episodes = runCatching { info(item)?.episodes }.getOrNull().orEmpty()
-        // Exact season and episode; if the provider lists the show as a single season
-        // (common for daily shows), match the episode number alone.
-        val ep = episodes.firstOrNull { it.season == season && it.episode == episode }
-            ?: episodes.takeIf { list -> list.map { it.season }.distinct().size == 1 }
-                ?.firstOrNull { it.episode == episode }
-            ?: return null
+        val ep = selectSourceEpisode(episodes, season, episode, discover) ?: return null
         return OnDemandSource(
             "${pl.name} · S${season}E${episode} · ${ep.ext.uppercase()}", episodeUrl(ep) ?: return null, headers,
             title = item.name, year = item.year, providerName = pl.name, ext = ep.ext, tech = ep.tech,

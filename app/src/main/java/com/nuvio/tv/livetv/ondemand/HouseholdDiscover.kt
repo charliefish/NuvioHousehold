@@ -1,6 +1,7 @@
 package com.nuvio.tv.livetv.ondemand
 
 import android.content.Context
+import com.nuvio.tv.data.local.BadStreamLinks
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -44,7 +45,7 @@ object HouseholdDiscover {
     suspend fun find(
         context: Context, type: String, contentId: String, title: String, release: String?,
         season: Int?, episode: Int?
-    ): OnDemandPlay.Resolved? = try {
+    ): OnDemandRepository.OnDemandSource? = try {
         withTimeoutOrNull(8_000L) {
             val entry = EntryPointAccessors.fromApplication(context.applicationContext, OnDemandEntryPoint::class.java)
             val settings = entry.liveTvPreferences().settings.first()
@@ -59,9 +60,8 @@ object HouseholdDiscover {
                 ?: if (imdbPattern.matches(base)) withTimeoutOrNull(2_500L) {
                     entry.tmdbService().imdbToTmdb(base, if (type.equals("movie", true)) "movie" else "tv")?.toString()
                 } else null
-            val selected = repo.sourcesFor(type, tmdb, title, releaseYear(release), season, episode, discover = true)
-                .firstOrNull { it.url.isNotBlank() } ?: return@withTimeoutOrNull null
-            OnDemandPlay.Resolved(selected.url, title, null)
+            repo.sourcesFor(type, tmdb, title, releaseYear(release), season, episode, discover = true)
+                .firstOrNull { it.url.isNotBlank() && !BadStreamLinks.isBad(OnDemandStreams.providerStream(it)) }
         }
     } catch (cancelled: CancellationException) {
         throw cancelled

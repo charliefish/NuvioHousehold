@@ -838,6 +838,7 @@ private fun PlaybackNavHost(
                     onDismiss = { onDemandVersions = null }
                 )
             }
+            val discoverRelease = savedState.get<String>(HouseholdDiscover.YEAR_KEY)
             DetailChildHost(parentNavController = navController) { childNav ->
             MetaDetailsScreen(
                 entryEpisodeFocus = entryEpisodeFocus,
@@ -847,11 +848,13 @@ private fun PlaybackNavHost(
                 heroBackdropUrl = heroBackdropUrl,
                 playOnLoad = playOnLoad,
                 playOnLoadManually = manualSelection,
+                discoverDirectPlay = discoverRelease != null,
                 onReturnFocusConsumed = {
                     savedState["returnFocusSeason"] = null
                     savedState["returnFocusEpisode"] = null
                 },
                 onBackPress = {
+                    discoverLookup?.cancel()
                     if (returnToHomeOnBack) {
                         val popped = navController.popBackStack(Screen.Home.route, inclusive = false)
                         if (!popped) {
@@ -864,9 +867,11 @@ private fun PlaybackNavHost(
                     }
                 },
                 onNavigateToCastDetail = { personId, personName, preferCrew ->
+                    discoverLookup?.cancel()
                     childNav.navigate(Screen.CastDetail.createRoute(personId, personName, preferCrew))
                 },
                 onNavigateToTmdbEntityBrowse = { entityKind, entityId, entityName, sourceType ->
+                    discoverLookup?.cancel()
                     childNav.navigate(
                         Screen.TmdbEntityBrowse.createRoute(
                             entityKind = entityKind,
@@ -877,6 +882,7 @@ private fun PlaybackNavHost(
                     )
                 },
                 onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
+                    discoverLookup?.cancel()
                     childNav.navigateNestedDetail(itemId, itemType, addonBaseUrl)
                 },
                 onPlayClick = { videoId, contentType, contentId, title, poster, backdrop, logo, season, episode, episodeName, genres, year, runtime, contentLanguage ->
@@ -899,16 +905,21 @@ private fun PlaybackNavHost(
                             contentId = contentId,
                             contentName = title,
                             runtime = runtime,
+                            manualSelection = discoverRelease != null,
                             returnToDetailOnBack = contentType.equals("series", ignoreCase = true),
                             contentLanguage = contentLanguage
                         )
                     )
                   }
-                  fun playResolved(resolved: com.nuvio.tv.livetv.ondemand.OnDemandPlay.Resolved?) {
+                  fun playResolved(
+                      resolved: com.nuvio.tv.livetv.ondemand.OnDemandPlay.Resolved?,
+                      headers: Map<String, String>? = null
+                  ) {
                       if (resolved == null) openStreams()
                       else navController.navigate(
                           Screen.Player.createRoute(
                               streamUrl = resolved.url,
+                              headers = headers,
                               title = resolved.title,
                               // Everything Nuvio needs to track progress, so it shows up in
                               // Continue Watching (and Trakt / watched marks) like any stream.
@@ -935,7 +946,6 @@ private fun PlaybackNavHost(
                       }.getOrNull()
                       playResolved(resolved)
                   }
-                  val discoverRelease = savedState.get<String>(HouseholdDiscover.YEAR_KEY)
                   if (discoverRelease != null && onDemandUid == null) {
                       // One pending Play per detail. Back, manual selection or opening another
                       // title must never cause a late result to start the old episode.
@@ -946,7 +956,11 @@ private fun PlaybackNavHost(
                           )
                           if (navController.currentBackStackEntry == backStackEntry &&
                               backStackEntry.lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED) {
-                              playResolved(selected)
+                              if (selected == null) openStreams()
+                              else playResolved(
+                                  com.nuvio.tv.livetv.ondemand.OnDemandPlay.Resolved(selected.url, title, null),
+                                  selected.headers.takeIf { it.isNotEmpty() }
+                              )
                           }
                       }
                   } else if (onDemandUid == null) openStreams() else onDemandScope.launch {

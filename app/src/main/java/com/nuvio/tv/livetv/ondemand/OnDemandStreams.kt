@@ -197,37 +197,40 @@ object OnDemandStreams {
                 copies[s.url] = PlaylistDownloadPick(s.uid, s.season, s.episode, s.episodeId)
             }
         }
-        return sources.map { s ->
-            val t = s.tech
-            // The provider's file info when it sends it, otherwise the quality written in the title.
-            val quality = t?.quality ?: nameQuality(s.title)
-            Stream(
-                name = listOfNotNull(GROUP_NAME, quality).joinToString("\n"),
-                title = s.label,
-                description = describe(s, quality),
-                url = s.url,
-                ytId = null,
-                infoHash = null,
-                fileIdx = null,
-                externalUrl = null,
-                behaviorHints = StreamBehaviorHints(
-                    notWebReady = if (s.headers.isEmpty()) null else true,
-                    // The same for every episode from your provider: Nuvio's "next episode from the
-                    // same source" then carries on with your provider's copy automatically.
-                    bingeGroup = BINGE_GROUP,
-                    countryWhitelist = null,
-                    proxyHeaders = if (s.headers.isEmpty()) null else ProxyHeaders(request = s.headers, response = null),
-                    videoSize = t?.estimatedBytes,
-                    // A release-style name, so Nuvio's own badge rules (4K, HEVC, HDR, 5.1…)
-                    // recognise the stream the same way they do addon streams.
-                    filename = releaseName(s, quality)
-                ),
-                addonName = GROUP_NAME,
-                addonLogo = null,
-                quality = quality,
-                qualityValue = t?.height ?: when (quality) { "4K" -> 2160; "1080p" -> 1080; "720p" -> 720; "SD" -> 480; else -> -1 }
-            )
-        }
+        return sources.map(::providerStream)
+    }
+
+    /** Share link and release identity with the Discover auto-picker. */
+    internal fun providerStream(s: OnDemandRepository.OnDemandSource): Stream {
+        val t = s.tech
+        // The provider's file info when it sends it, otherwise the quality written in the title.
+        val quality = t?.quality ?: nameQuality(s.title)
+        return Stream(
+            name = listOfNotNull(GROUP_NAME, quality).joinToString("\n"),
+            title = s.label,
+            description = describe(s, quality),
+            url = s.url,
+            ytId = null,
+            infoHash = null,
+            fileIdx = null,
+            externalUrl = null,
+            behaviorHints = StreamBehaviorHints(
+                notWebReady = if (s.headers.isEmpty()) null else true,
+                // The same for every episode from your provider: Nuvio's "next episode from the
+                // same source" then carries on with your provider's copy automatically.
+                bingeGroup = BINGE_GROUP,
+                countryWhitelist = null,
+                proxyHeaders = if (s.headers.isEmpty()) null else ProxyHeaders(request = s.headers, response = null),
+                videoSize = t?.estimatedBytes,
+                // A release-style name, so Nuvio's own badge rules (4K, HEVC, HDR, 5.1…)
+                // recognise the stream the same way they do addon streams.
+                filename = releaseName(s, quality)
+            ),
+            addonName = GROUP_NAME,
+            addonLogo = null,
+            quality = quality,
+            qualityValue = t?.height ?: when (quality) { "4K" -> 2160; "1080p" -> 1080; "720p" -> 720; "SD" -> 480; else -> -1 }
+        )
     }
 
     /**

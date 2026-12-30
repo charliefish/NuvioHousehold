@@ -2,6 +2,8 @@ package com.nuvio.tv.household
 
 import com.nuvio.tv.livetv.ondemand.HouseholdDiscover
 import com.nuvio.tv.livetv.ondemand.OnDemandRepository
+import com.nuvio.tv.livetv.ondemand.VodEpisode
+import com.nuvio.tv.livetv.ondemand.selectSourceEpisode
 import com.nuvio.tv.livetv.ondemand.VodItem
 import com.nuvio.tv.livetv.ondemand.VodKind
 import org.junit.Assert.*
@@ -43,6 +45,17 @@ class HouseholdDiscoverTest {
         assertEquals(2025, HouseholdDiscover.releaseYear("2025-11-09"))
         assertNull(HouseholdDiscover.releaseYear("Unknown"))
         assertNull(HouseholdDiscover.releaseYear(null))
+    }
+
+    @Test fun neverGuessMissingEpisodeNumbersOrSubstituteASeason() {
+        val inferred = VodEpisode(1, 3, "one", "mp4", "Chapter", null, null, "file:///test.mp4")
+        val numbered = inferred.copy(id = "two", explicitNumbering = true)
+        val episodes = listOf(inferred, numbered)
+        assertSame(numbered, selectSourceEpisode(episodes, 1, 3, discover = true))
+        assertNull(selectSourceEpisode(episodes, 2, 3, discover = true))
+        assertNull(selectSourceEpisode(listOf(inferred), 1, 3, discover = true))
+        assertSame(inferred, selectSourceEpisode(episodes, 1, 3, discover = false))
+        assertSame(inferred, selectSourceEpisode(episodes, 2, 3, discover = false))
     }
 
     @Test fun differentSeasonOrEpisodeNeverStartsByItself() {

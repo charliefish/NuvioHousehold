@@ -150,7 +150,8 @@ class HouseholdCatalogueRunner : Instrumentation() {
                                 clip.copyTo(file, overwrite = true)
                                 Uri.fromFile(file).toString()
                             }
-                            M3uEpisodeRow(item.id, 1, ep, "Chapter $ep", url, null)
+                            val label = if (discover && ep != 4) "S01E0$ep Chapter $ep" else "Chapter $ep"
+                            M3uEpisodeRow(item.id, 1, ep, label, url, null)
                         }
                     }
                     check(db.replaceM3uEpisodes(sourceId, episodes.asSequence()) == episodes.size)
@@ -249,10 +250,21 @@ class HouseholdCatalogueRunner : Instrumentation() {
         check(orbit.map { it.url } == listOf(url(100), url(999)))
         check(HouseholdDiscover.find(app, "movie", "fixture101", "Amber Harbour", "2025", null, null)?.url == url(101))
         check(HouseholdDiscover.find(app, "movie", "fixture100", "Amber Orbit", "2026", null, null)?.url == url(100))
+        val marks = com.nuvio.tv.data.local.BadStreamLinks
+        val top = OnDemandStreams.providerStream(orbit.first())
+        check(!marks.isBad(top))
+        try {
+            marks.markKey(marks.keyForUrl(top.addonName, url(100)))
+            check(HouseholdDiscover.find(app, "movie", "fixture100", "Amber Orbit", "2026", null, null)?.url == url(999))
+        } finally {
+            marks.unmark(listOf(top))
+        }
+        check(!marks.isBad(top))
         check(HouseholdDiscover.find(app, "movie", "fixture901", "Emerald Station", "2024", null, null) == null)
         check(HouseholdDiscover.find(app, "series", "fixture301", "Frost Harbour", "2025", 1, 3)?.url == url(30103))
         check(HouseholdDiscover.find(app, "series", "fixture301", "Frost Harbour", "2025", 2, 3) == null)
-        report.putString("discoverMatches", "PASS single, 4K first, absent movie, S1E3, absent S2E3")
+        check(HouseholdDiscover.find(app, "series", "fixture301", "Frost Harbour", "2025", 1, 4) == null)
+        report.putString("discoverMatches", "PASS single, 4K first, skip marked 4K for HD, absent movie, S1E3, absent S2E3, inferred S1E4")
     }
 
     private fun discoverTitles(app: Context): List<Meta> {

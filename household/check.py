@@ -138,8 +138,11 @@ def main():
             'Preserve manual selection and the no-match fallback')
     source(vod / 'HouseholdDiscover.kt', 'year == item.year', 'wanted == known',
            'matches.mapNotNull(::id).distinct().size > 1', 'season == source.season && episode == source.episode',
-           'onDemandPlayDirect', 'discover = true')
-    source(vod / 'OnDemandRepository.kt', 'HouseholdDiscover.exact(allowed.filter', 'HouseholdDiscover.sameEpisode(',
+           'onDemandPlayDirect', 'discover = true', '!BadStreamLinks.isBad(OnDemandStreams.providerStream(it))')
+    source(JAVA / 'ui/screens/detail/MetaDetailsScreen.kt', 'showManualPlayOption = discoverDirectPlay || effectiveAutoplayEnabled')
+    require('manualSelection = discoverRelease != null' in nav and 'selected.headers.takeIf' in nav,
+            'No implicit replay of uncertain Discover results and retain provider request headers')
+    source(vod / 'OnDemandRepository.kt', 'HouseholdDiscover.exact(allowed.filter', 'HouseholdDiscover.sameEpisode(', '(!discover || it.explicitNumbering)',
            'if (!discover && allowed.isEmpty()', 'profile.hidesVodCategory', 'user.hidesVodCategory',
            'ParentalControls.isLocked', 'it.enabled && it.importVod && it.hasVod')
     home_detail = nav.split('HomeVodRowsHost(', 1)[1].split('onPlay =', 1)[0]
