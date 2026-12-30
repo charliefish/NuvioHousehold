@@ -15,7 +15,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.system.Os
 import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.livetv.model.PlaylistSource
 import com.nuvio.tv.livetv.startup.LiveTvStartupEntryPoint
@@ -99,9 +98,9 @@ class HouseholdCatalogueRunner : Instrumentation() {
                             val show = item.id.substringAfter("show")
                             val url = if (clip == null) "series/$show/$ep.ts" else {
                                 // The M3U provider uses the numeric filename as the episode ID.
-                                // Hard links give each copy and chapter an ID while sharing one clip.
+                                // Android TV can deny hard links even within the app’s own files.
                                 val file = File(clip.parentFile, "${show}0$ep.mp4")
-                                if (!file.exists()) Os.link(clip.path, file.path)
+                                clip.copyTo(file, overwrite = true)
                                 Uri.fromFile(file).toString()
                             }
                             M3uEpisodeRow(item.id, 1, ep, "Chapter $ep", url, null)
