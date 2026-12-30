@@ -173,6 +173,9 @@ fun OnDemandHomeScreen(
         kind == VodKind.MOVIE && !hasMovies && hasSeries -> VodKind.SERIES
         else -> kind
     }
+    // The outgoing Modern screen saves its scroll anchors from onDispose, after
+    // switchTo has cleared them. Only accept that save if it still owns the tab.
+    val activeBrowseKind = androidx.compose.runtime.rememberUpdatedState(shownKind)
     val wantedType = if (shownKind == VodKind.SERIES) com.nuvio.tv.domain.model.ContentType.SERIES else com.nuvio.tv.domain.model.ContentType.MOVIE
     // Tidy View: its Trending, Popular and Top Rated rows (movies, then series), then its collections.
     val tidyOn = state.tidy
@@ -570,7 +573,8 @@ fun OnDemandHomeScreen(
                         onNavigateToFolderDetail = openFolder,
                         onItemFocus = onItemFocus,
                         onPreloadAdjacentItem = {},
-                        onSaveFocusState = { vi, vo, rk, ikm, m, ma, ri, ii ->
+                        onSaveFocusState = saveFocus@{ vi, vo, rk, ikm, m, ma, ri, ii ->
+                            if (activeBrowseKind.value != shownKind) return@saveFocus
                             focusState = focusState.copy(
                                 verticalScrollIndex = vi, verticalScrollOffset = vo, focusedRowKey = rk,
                                 focusedItemKeyByRow = ikm, catalogRowScrollStates = m, catalogRowScrollAnchors = ma,

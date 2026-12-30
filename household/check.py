@@ -131,7 +131,8 @@ def main():
             [home_detail.index(t) for t in route] == sorted(home_detail.index(t) for t in route),
             'Home must pass the selected provider id to its new Details entry')
     require(nav.count('OnDemandPlay.KEY, onDemandUid') >= 3, 'Check provider playback from every entry point')
-    source(vod / 'OnDemandHomeScreen.kt', 'androidx.compose.runtime.key(shownKind)')
+    source(vod / 'OnDemandHomeScreen.kt', 'androidx.compose.runtime.key(shownKind)',
+           'if (activeBrowseKind.value != shownKind) return@saveFocus')
     source(JAVA / 'ui/screens/home/ModernHomeRows.kt', 'focusedFolder.intValue = index',
            'rowListState.scrollToItem(target)', 'rowListState.scrollBy(delta.toFloat())',
            'browseFolders && index == shownItems.lastIndex', 'end = FocusRequester.Cancel')
