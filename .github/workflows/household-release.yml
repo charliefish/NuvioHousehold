@@ -1,0 +1,195 @@
+name: Release Nuvio Household
+on:
+  workflow_run:
+    workflows: ['Check Nuvio One releases']
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Reviewed 40-character commit at the tip of the default branch
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: household-release
+  cancel-in-progress: false
+
+jobs:
+  qualify:
+    if: >-
+      vars.HOUSEHOLD_RELEASE_ENABLED == 'true' &&
+      vars.HOUSEHOLD_RELEASE_REPOSITORY == github.repository &&
+      github.repository != 'zoga2o3-ops/Nuvio-One' &&
+      github.event.repository.private == false &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.gate.outputs.version }}
+      code: ${{ steps.gate.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - id: gate
+        name: Require this run's promotion or an explicit reviewed commit
+        env:
+          HOUSEHOLD_SERVER: ${{ vars.HOUSEHOLD_SERVER }}
+        run: python3 -I household/sync.py release-ready
+
+  build:
+    needs: qualify
+    if: needs.qualify.outputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: Validate the household build without signing credentials
+        env:
+          HOUSEHOLD_SERVER: ${{ vars.HOUSEHOLD_SERVER }}
+          VERSION: ${{ needs.qualify.outputs.version }}
+          CODE: ${{ needs.qualify.outputs.code }}
+        run: |
+          set -euo pipefail
+          python3 -B household/test_sync.py
+          python3 household/check.py
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
+          touch local.properties local.dev.properties
+          bash gradlew --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process "-Dorg.gradle.jvmargs=-Xmx9g -XX:+UseG1GC -XX:ActiveProcessorCount=5 -Dfile.encoding=UTF-8" \
+            -PhouseholdUnsigned=true "-PhouseholdServer=$HOUSEHOLD_SERVER" \
+            "-PlivetvUpdateRepo=$GITHUB_REPOSITORY" "-PhouseholdVersionCode=$CODE" \
+            "-PlivetvVersionName=$VERSION" \
+            :app:testFullDebugUnitTest --tests 'com.nuvio.tv.household.*' --tests 'com.nuvio.tv.updater.*' :app:assembleFullRelease
+          mkdir incoming
+          for abi in arm64-v8a armeabi-v7a universal; do
+            files=(app/build/outputs/apk/full/release/*-"$abi"-*unsigned.apk)
+            [[ "${#files[@]}" == 1 && -f "${files[0]}" && ! -L "${files[0]}" ]]
+            cp "${files[0]}" "incoming/$abi.apk"
+          done
+          python3 vpn-android/ci/package-openvpn2-sources.py --output incoming/openvpn2-corresponding-source.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: incoming/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: [qualify, build]
+    if: needs.build.result == 'success' && needs.qualify.outputs.version != ''
+    environment: household-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.qualify.outputs.version }}
+      CODE: ${{ needs.qualify.outputs.code }}
+      BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          path: source
+      - name: Archive the exact source, license and notices without running project code
+        run: |
+          set -euo pipefail
+          mkdir out
+          git -C source archive --format=zip --prefix="NuvioHousehold-$VERSION/" "$GITHUB_SHA" > out/source.zip
+          git -C source archive --format=zip "$GITHUB_SHA" -- LICENSE app/src/main/assets/licenses \
+            vpn-android/src/main/assets/vpn-licenses native/dvr/licenses native/usenet/licenses \
+            ':(glob)**/NOTICE*' ':(glob)**/LICENSE*' ':(glob)**/COPYING*' > out/notices.zip
+      - uses: actions/download-artifact@v5
+        with:
+          name: unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: incoming
+      - name: Check APK identities before using the protected key
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          for abi in arm64-v8a armeabi-v7a universal; do
+            apk="incoming/$abi.apk"
+            [[ -f "$apk" && ! -L "$apk" ]]
+            "$tools/zipalign" -c -P 16 4 "$apk"
+            package="$("$tools/aapt" dump badging "$apk" | sed -n '1p')"
+            [[ "$package" == "package: name='tv.nuvio.household' versionCode='$CODE' versionName='$VERSION' "* ]]
+            archs="$(unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && $3 ~ /[.]so$/ {print $2}' | LC_ALL=C sort -u | paste -sd, -)"
+            case "$abi" in
+              universal) [[ "$archs" == "arm64-v8a,armeabi-v7a" ]] ;;
+              *) [[ "$archs" == "$abi" ]] ;;
+            esac
+            if "$tools/apksigner" verify "$apk" 2>/dev/null; then exit 1; fi
+          done
+          [[ -s incoming/openvpn2-corresponding-source.tar.gz && ! -L incoming/openvpn2-corresponding-source.tar.gz ]]
+          cp incoming/openvpn2-corresponding-source.tar.gz out/
+      - name: Sign on the protected runner and check the pinned certificate
+        env:
+          KEYSTORE: ${{ secrets.HOUSEHOLD_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.HOUSEHOLD_KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.HOUSEHOLD_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.HOUSEHOLD_KEY_PASSWORD }}
+          CERT: ${{ vars.HOUSEHOLD_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$CERT" =~ ^[0-9a-f]{64}$ ]]
+          key="$RUNNER_TEMP/household.jks"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$key"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          for abi in arm64-v8a armeabi-v7a universal; do
+            signed="out/NuvioOne-$VERSION-$abi.apk"
+            "$signer" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --v4-signing-enabled false \
+              --out "$signed" "incoming/$abi.apk"
+            "$signer" verify --print-certs "$signed" | grep -Fx "Signer #1 certificate SHA-256 digest: $CERT"
+          done
+      - name: Publish only after every uploaded file matches its digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          upstream="$(jq -er .tag source/household/sync-release.json)"
+          check_head() {
+            [[ "$(gh api "repos/$repo/commits/$BRANCH" --jq .sha)" == "$GITHUB_SHA" ]]
+          }
+          check_head
+          tags="$(gh api --paginate "repos/$repo/releases" --jq '.[] | select(.draft == false) | .tag_name')"
+          while read -r tag; do
+            [[ -n "$tag" ]] || continue
+            [[ "$tag" =~ ^1\.0\.([1-9][0-9]*)$ && "${BASH_REMATCH[1]}" -lt "$GITHUB_RUN_NUMBER" ]]
+          done <<< "$tags"
+          refs="$(gh api "repos/$repo/git/matching-refs/tags/$VERSION" --jq '.[].ref')"
+          if grep -Fxq "refs/tags/$VERSION" <<< "$refs"; then exit 1; fi
+          gh release create "$VERSION" --repo "$repo" --target "$GITHUB_SHA" --draft \
+            --title "Nuvio Household $VERSION" --notes "Household edition based on Nuvio One $upstream. Source and notices attached. Commit $GITHUB_SHA." out/*
+          id="$(gh release view "$VERSION" --repo "$repo" --json databaseId --jq .databaseId)"
+          gh api "repos/$repo/releases/$id/assets" > "$RUNNER_TEMP/assets.json"
+          for asset in out/*; do
+            digest="$(sha256sum "$asset" | cut -d' ' -f1)"
+            jq -e --arg name "$(basename "$asset")" --arg digest "sha256:$digest" \
+              'length == 6 and any(.[]; .name == $name and .digest == $digest and .state == "uploaded")' "$RUNNER_TEMP/assets.json"
+          done
+          check_head
+          gh release edit "$VERSION" --repo "$repo" --draft=false --latest
+          [[ "$(gh api "repos/$repo/releases/latest" --jq .tag_name)" == "$VERSION" ]]

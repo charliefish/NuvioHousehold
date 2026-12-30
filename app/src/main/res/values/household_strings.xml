@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="household_update">Update</string>
+    <string name="household_update_hint">Choose Update to download the new version. Android may ask you to confirm.</string>
+    <string name="household_update_retry">Android could not open the installer. Please try again.</string>
+    <string name="household_permission_retry">Android could not open install permissions. Check your TV settings and try again.</string>
+    <string name="household_demo_hint">For this test use demo for both fields</string>
+    <string name="household_vod_loading">Loading films and series…</string>
+    <string name="household_vod_error">Films and series could not be loaded. Please try again later.</string>
+    <string name="household_vod_empty">No films or series available yet</string>
+    <string name="household_vod_back">Press Back to return to the menu.</string>
+    <string name="household_vod_new_releases">New Releases</string>
+    <string name="household_vod_new_episodes">New Episodes</string>
+    <string name="household_vod_genres">Browse by Genre</string>
+</resources>
