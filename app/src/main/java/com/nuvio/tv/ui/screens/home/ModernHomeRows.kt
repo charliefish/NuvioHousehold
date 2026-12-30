@@ -1116,9 +1116,14 @@ internal fun ModernRowSection(
                                 }
                             }
                             val placeholderFocusBlock = isPlaceholder && index > 0
-                            Box(modifier = if (placeholderFocusBlock) {
-                                Modifier.focusProperties { canFocus = false }
-                            } else Modifier) {
+                            Box(modifier = when {
+                                placeholderFocusBlock -> Modifier.focusProperties { canFocus = false }
+                                // A held Right used to escape to Search, leaving the row at its
+                                // far end. Cancel only the outward move, preserving Up and Down.
+                                browseFolders && index == shownItems.lastIndex && !endsWithSeeAll ->
+                                    Modifier.focusProperties { end = FocusRequester.Cancel }
+                                else -> Modifier
+                            }) {
                             ModernCatalogRowItem(
                                 item = item,
                                 payload = payload,

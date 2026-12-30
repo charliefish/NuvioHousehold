@@ -133,7 +133,8 @@ def main():
     require(nav.count('OnDemandPlay.KEY, onDemandUid') >= 3, 'Check provider playback from every entry point')
     source(vod / 'OnDemandHomeScreen.kt', 'androidx.compose.runtime.key(shownKind)')
     source(JAVA / 'ui/screens/home/ModernHomeRows.kt', 'focusedFolder.intValue = index',
-           'rowListState.scrollToItem(target)', 'rowListState.scrollBy(delta.toFloat())')
+           'rowListState.scrollToItem(target)', 'rowListState.scrollBy(delta.toFloat())',
+           'browseFolders && index == shownItems.lastIndex', 'end = FocusRequester.Cancel')
     source(vod / 'HouseholdBrowse.kt', 'HouseholdDemand.isRoot(it.catalogId)', 'HouseholdDemand.genreOrder(kind)',
            'HouseholdDemand.MIN_UHD', 'folder.textCardLocked', 'TidyIds.ADULT_FOLDER', 'it.type == type')
     source(vod / 'OnDemandViewModel.kt', 'tidyExclude + tidyAdult', 'TidyFilter(onlyUhd = true)', 'visibleGroupCovers(ordinary)')
