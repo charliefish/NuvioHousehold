@@ -55,6 +55,7 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
@@ -72,13 +73,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Event
-import androidx.compose.material.icons.outlined.EmojiEvents
-import androidx.compose.material.icons.outlined.SettingsInputAntenna
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Visibility
@@ -97,6 +96,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.nuvio.tv.household.HouseholdSports
 import com.nuvio.tv.livetv.model.LiveChannel
 import com.nuvio.tv.livetv.model.LiveSubtitleAppearance
 import com.nuvio.tv.livetv.model.BackupOrder
@@ -218,9 +218,6 @@ internal const val CHIP_ALL = "all"
 internal const val CHIP_LEAGUE = "lg:"
 /** A sport you follow: My Teams' rows for that sport only ("sp:" + the sport's name). */
 private const val CHIP_SPORT = "sp:"
-/** Tables: your leagues' tables (see SportsTables). */
-private const val CHIP_TABLES = "tables"
-private const val CHIP_NETWORKS = "networks"
 
 /** Width of the game list next to the video window. */
 private val LIST_WIDTH = 470.dp
@@ -325,14 +322,14 @@ fun SportsScreen(
     var returnTo by remember { mutableStateOf<String?>(null) }
     // Kept while a game is open, so the list is where you left it when you come back.
     val listState = rememberLazyListState()
-    // My Sports shows about two rows. Keep nearby rows ready when focus scrolls back to them.
+    // Followed sports show about two rows. Keep nearby rows ready when focus scrolls back to them.
     val rowsCacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f) }
     val rowsState = rememberLazyListState(cacheWindow = rowsCacheWindow)
     val rowStates = remember { HashMap<String, androidx.compose.foundation.lazy.LazyListState>() }
     // The card last highlighted (not page state: moving the highlight mustn't redraw the page).
     val rowFocus = remember { arrayOfNulls<String>(1) }
     var rowsReturning by remember { mutableStateOf(false) }
-    // The top bar's first button (My Sports): where Back goes if the page's own button can't take it.
+    // The top bar's first button (All Events): where Back goes if the page's own button can't take it.
     val sportsFirstChip = remember { FocusRequester() }
     val hubFocusManager = androidx.compose.ui.platform.LocalFocusManager.current
     // The button of the page you're on (Back takes the highlight up to it).
@@ -572,12 +569,12 @@ fun SportsScreen(
         } else quickWatch(ev)
     }
 
-    // Back up to the top bar: the button of the page you're on (My Sports if that fails), so one
+    // Back up to the top bar: the button of the page you're on (All Events if that fails), so one
     // more Back opens the menu.
     fun hubToTop(toPage: Boolean = false) {
         scope.launch {
             // Only lists that have been on screen: scrolling one that never was (All Events while
-            // you're on My Sports) waits for it to be drawn, so Back did nothing.
+            // you're on a followed sport) waits for it to be drawn, so Back did nothing.
             if (listState.layoutInfo.totalItemsCount > 0) runCatching { listState.scrollToItem(0) }
             if (rowsState.layoutInfo.totalItemsCount > 0) runCatching { rowsState.scrollToItem(0) }
             repeat(2) { androidx.compose.runtime.withFrameNanos { } }
@@ -1037,66 +1034,38 @@ private fun SportsHub(
     val openSidebar = com.nuvio.tv.LocalOpenSidebar.current
     val sidebarOpen = com.nuvio.tv.LocalSidebarExpanded.current
 
-    // ---- what this day holds
-    // A league from the top bar: that league's whole week (yesterday to a week ahead), by date.
-    val pinnedChip = chip?.takeIf { it.startsWith(CHIP_LEAGUE) }
-    val followedSports = remember(follows, settings) { SportsRows.followedSports(follows, SportsCatalog.sportsOrder(settings)) }
-    val sportChip = chip?.takeIf { it.startsWith(CHIP_SPORT) }
-    // Picking a filter puts the highlight on the page: All Events' first game (the first one on
-    // now), My Sports' big card.
+    // Only restore a sport if it has a button. Older saved tabs go straight to All Events.
+    val followedSports = remember(follows, settings) {
+        SportsRows.followedSports(follows, SportsCatalog.sportsOrder(settings)).takeIf { it.size > 1 }.orEmpty()
+    }
+    val sportIndex = followedSports.indexOfFirst { CHIP_SPORT + it.name == chip }
+    val rowsSport = followedSports.getOrNull(sportIndex)
+    val effectiveChip = rowsSport?.let { CHIP_SPORT + it.name } ?: CHIP_ALL
+    val rowsPage = rowsSport != null
+    LaunchedEffect(chip) {
+        if (chip != CHIP_ALL && chip?.startsWith(CHIP_SPORT) != true) onChip(CHIP_ALL)
+    }
+    LaunchedEffect(effectiveChip) {
+        viewModel.repo.setViewScope(all = true, discoverLeagues = effectiveChip == CHIP_ALL)
+    }
     var contentJump by remember { mutableIntStateOf(0) }
     val pickChip: (String) -> Unit = { c -> onChip(c); contentJump++ }
-    val dayTabReqs = remember { HashMap<Int, FocusRequester>() }
-    // The day tabs' row: kept so the day you're on is on screen whenever the row isn't in use
-    // (Up from the buttons below goes to it; a day scrolled off the row can't be reached).
-    val tabsState = rememberLazyListState(initialFirstVisibleItemIndex = SportsRepository.DAYS_BACK - 1)
-    val tabsScope = androidx.compose.runtime.rememberCoroutineScope()
-    fun showPickedDay() {
-        val i = (day + SportsRepository.DAYS_BACK - 1).coerceAtLeast(0)
-        tabsScope.launch { runCatching { tabsState.animateScrollToItem(i) } }
-    }
-    LaunchedEffect(day) { showPickedDay() }
-    fun dayTabReq(offset: Int) = dayTabReqs.getOrPut(offset) { FocusRequester() }
-    // Day tabs that are on the row right now (a requester must be attached before focus goes to it).
-    val composedDays = remember { HashSet<Int>() }
-    val effectiveChip = when {
-        // League buttons and Live were folded into My Teams' rows and All Events: saved ones go home.
-        pinnedChip != null || chip == CHIP_LIVE -> CHIP_ALL
-        sportChip != null && followedSports.none { CHIP_SPORT + it.name == sportChip } -> CHIP_ALL
-        // Obsolete saved sport filters also return to All Events.
-        chip != null && Sport.entries.any { it.name == chip } -> CHIP_ALL
-        else -> chip ?: CHIP_ALL
-    }
-    // Which leagues are kept fresh follows what the page shows: every league, or just yours.
-    LaunchedEffect(effectiveChip) {
-        viewModel.repo.setViewScope(all = effectiveChip != CHIP_MINE, discoverLeagues = effectiveChip == CHIP_ALL)
-    }
-    val rowsSport: Sport? = effectiveChip.takeIf { it.startsWith(CHIP_SPORT) }?.let { c -> followedSports.firstOrNull { CHIP_SPORT + it.name == c } }
-    val rowsPage = effectiveChip == CHIP_MINE || rowsSport != null
     // On every Sports page, the first Back takes the highlight up to the top (the page's own
     // button in the top bar); the next opens the menu.
-    val topBarState = rememberLazyListState()
+    // All Events and its separator precede the followed sports. Ignore legacy scroll offsets.
+    val topBarIndex = if (rowsSport == null) 0 else sportIndex + 2
+    val topBarState = remember { LazyListState(topBarIndex) }
     val topBarScope = androidx.compose.runtime.rememberCoroutineScope()
     BackHandler(enabled = !sidebarOpen) {
         if (topBarFocused) { openSidebar(); return@BackHandler }
         topBarScope.launch {
             // The page's button scrolled off the bar's end (a sport far along): bring it back first.
-            val key: Any = effectiveChip
-            val index = when (effectiveChip) {
-                CHIP_ALL -> 0
-                CHIP_MINE -> 1
-                CHIP_TABLES -> 2
-                CHIP_NETWORKS -> 3
-                // The four pages above and one separator precede the followed sports.
-                else -> followedSports.indexOfFirst { CHIP_SPORT + it.name == effectiveChip }.takeIf { it >= 0 && followedSports.size > 1 }?.plus(5)
-            }
-            if (index != null && topBarState.layoutInfo.visibleItemsInfo.none { it.key == key }) {
-                runCatching { topBarState.scrollToItem(index) }
+            if (topBarState.layoutInfo.visibleItemsInfo.none { it.key == effectiveChip }) {
+                runCatching { topBarState.scrollToItem(topBarIndex) }
             }
             onBackToTop()
         }
     }
-    val leagueView = effectiveChip.takeIf { it.startsWith(CHIP_LEAGUE) }?.removePrefix(CHIP_LEAGUE)
     // Days before yesterday: their games are fetched when you open one.
     LaunchedEffect(day) { if (day < -1) viewModel.repo.wantPast() }
     // All Events only: narrow the day to one sport (the sport row under the days; kept by the screen above).
@@ -1125,11 +1094,9 @@ private fun SportsHub(
     }
     val columns = if (videoOn) 1 else 2
 
-    // A league's page also lists that league's own channels (NFL Network and NFL RedZone on the
-    // NFL page), so they are one OK away instead of only under League Networks.
+    // The league picked on All Events can also have its own channels.
     val networksFound by viewModel.repo.leagueNetworks.collectAsStateWithLifecycle()
-    // The league whose channels show: a league page, or the league picked on All Events.
-    val networkLeague = leagueView ?: if (effectiveChip == CHIP_ALL) leaguePick else null
+    val networkLeague = if (effectiveChip == CHIP_ALL) leaguePick else null
     val networkTiles = remember(networksFound, settings, networkLeague) {
         if (networkLeague == null) emptyList()
         else {
@@ -1138,13 +1105,13 @@ private fun SportsHub(
             LeagueNetworks.tiles(networksFound, settings, byKey).filter { networkLeague in it.network.leagueIds }
         }
     }
-    // Hold OK on one: its other copies and the choice of a different channel, as on League Networks.
+    // Hold OK on a matched network for other copies or to choose a different channel.
     var networkMenu by remember { mutableStateOf<NetworkTile?>(null) }
     networkMenu?.let { t -> NetworkMenu(t, viewModel, onWatchFull = onWatchChannel, onDismiss = { networkMenu = null }) }
     fun playNetwork(t: NetworkTile) {
         val lead = t.lead
         when {
-            lead == null -> LiveTvNotice.show(uiText(context, "No channel found for %1\$s. Choose one under League Networks.", t.network.name))
+            lead == null -> LiveTvNotice.show(uiText(context, "Not found on your channels yet"))
             !videoOn || playingKey == lead.key -> onWatchChannel(lead)
             else -> viewModel.playChannelHere(lead)
         }
@@ -1214,42 +1181,11 @@ private fun SportsHub(
             LiveText(it, color = NuvioTheme.colors.Error, size = 10.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 32.dp, bottom = 8.dp))
         }
     }
-    // The days (or the league's name): under the top bar on All Events and league pages.
     val dayBar: @Composable (Modifier) -> Unit = { dm ->
-        val lv = leagueView?.let { SportsCatalog.league(it) }
-        if (lv != null) {
-            LiveText(uiText("%1\$s · the next 7 days", lv.name), color = SportsLook.Dim, size = 12.sp, weight = FontWeight.Bold, modifier = dm.padding(start = 4.dp, top = SportsSpace.RowPad, bottom = SportsSpace.RowPad))
-        } else {
-            // A week back to a week ahead; opens on Yesterday and Today, and scrolls.
-            val dayFmt = remember { SimpleDateFormat("EEE d", Locale.getDefault()) }
-            LazyRow(
-                dm
-                    .onFocusChanged { if (!it.hasFocus) showPickedDay() }
-                    .keepFocusWhileHeld(vertical = false)
-                    // Coming in from above or below lands on the day you're on, not whichever tab
-                    // happens to sit closest (that was two days ahead of Today).
-                    .focusProperties { enter = { if (day in composedDays) dayTabReq(day) else FocusRequester.Default } }
-                    .focusGroup(),
-                state = tabsState,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                contentPadding = PaddingValues(end = 12.dp, top = SportsSpace.RowPad, bottom = SportsSpace.RowPad)
-            ) {
-                items((-SportsRepository.DAYS_BACK..SportsRepository.DAYS_AHEAD).toList(), key = { it }) { offset ->
-                    val label = when (offset) {
-                        -1 -> uiText("Yesterday")
-                        0 -> uiText("Today")
-                        1 -> uiText("Tomorrow")
-                        else -> dayFmt.format(Date(viewModel.repo.dayStart(offset) + 12 * 3_600_000L))
-                    }
-                    DisposableEffect(offset) { composedDays += offset; onDispose { composedDays -= offset } }
-                    DayTab(label, selected = day == offset, modifier = Modifier.focusRequester(dayTabReq(offset)), onClick = { onDay(offset); focusedOnce = true })
-                }
-            }
-        }
+        SportsDays(dm, day, viewModel) { offset -> onDay(offset); focusedOnce = true }
     }
     val sportBar: @Composable () -> Unit = {
-        if (effectiveChip == CHIP_ALL && leagueView == null && allSports.isNotEmpty()) {
+        if (effectiveChip == CHIP_ALL && allSports.isNotEmpty()) {
             Spacer(Modifier.height(SportsSpace.RowGap))
             LazyRow(
                 Modifier.fillMaxWidth().keepFocusWhileHeld(vertical = false),
@@ -1265,7 +1201,7 @@ private fun SportsHub(
         }
         // A sport picked: its leagues (the ones with games this day first). OK on one: only its
         // games; on a day it has none, its next match day.
-        if (effectiveChip == CHIP_ALL && leagueView == null && allSport != null && leagueChoices.size > 1) {
+        if (effectiveChip == CHIP_ALL && allSport != null && leagueChoices.size > 1) {
             val picked = leaguePick?.takeIf { p -> leagueChoices.any { it.id == p } }
             Spacer(Modifier.height(SportsSpace.RowGap))
             LazyRow(
@@ -1304,13 +1240,8 @@ private fun SportsHub(
                         vector = Icons.Outlined.Event, badge = sections.liveCount
                     ) { pickChip(CHIP_ALL) }
                 }
-                item(key = CHIP_MINE) { FilterIcon("", uiText("My Sports"), effectiveChip == CHIP_MINE, on(CHIP_MINE), withLabel = true, labelPadding = labelPadding, vector = Icons.Outlined.StarOutline) { pickChip(CHIP_MINE) } }
-                // Your leagues' tables.
-                item(key = CHIP_TABLES) { FilterIcon("", uiText("Tables"), effectiveChip == CHIP_TABLES, on(CHIP_TABLES), withLabel = true, labelPadding = labelPadding, vector = Icons.Outlined.EmojiEvents) { pickChip(CHIP_TABLES) } }
-                // Each league's own channel (NFL Network, NBA TV…).
-                item(key = CHIP_NETWORKS) { FilterIcon("", uiText("League Networks"), effectiveChip == CHIP_NETWORKS, on(CHIP_NETWORKS), withLabel = true, labelPadding = labelPadding, vector = Icons.Outlined.SettingsInputAntenna) { pickChip(CHIP_NETWORKS) } }
                 // Sports you follow: My Teams for that sport only.
-                if (followedSports.size > 1) {
+                if (followedSports.isNotEmpty()) {
                     item(key = "sep1") { ChipGap() }
                     items(followedSports, key = { CHIP_SPORT + it.name }) { s -> FilterIcon(s.icon, uiText(s.label), effectiveChip == CHIP_SPORT + s.name, on(CHIP_SPORT + s.name)) { pickChip(CHIP_SPORT + s.name) } }
                 }
@@ -1359,7 +1290,7 @@ private fun SportsHub(
             firstContent = firstContent,
             requesterFor = requesterFor,
             emptyChip = effectiveChip,
-            byDate = leagueView != null || pageData?.nextDay != null,
+            byDate = pageData?.nextDay != null,
             notice = leagueNotice,
             emptyText = leagueEmpty,
             anyToday = dayEvents.isNotEmpty(),
@@ -1369,7 +1300,7 @@ private fun SportsHub(
             onOpenHold = onOpenHold,
             onQuickWatch = onQuickWatch,
             onPlay = onPlay,
-            leaguesLine = if (effectiveChip == CHIP_ALL && leagueView == null) leaguesLine else null,
+            leaguesLine = if (effectiveChip == CHIP_ALL) leaguesLine else null,
             leaguesBarReq = leaguesBarReq,
             onChooseLeagues = { leaguesOpen = true },
             networkTiles = networkTiles,
@@ -1384,41 +1315,6 @@ private fun SportsHub(
     val places = remember(tables, follows, settings.hideScores) {
         if (settings.hideScores) emptyMap()
         else follows.teams.mapNotNull { t -> tables[t.leagueId]?.placeText(t.teamId)?.let { t.key to it } }.toMap()
-    }
-
-    // ---- Tables: your leagues' tables
-    if (effectiveChip == CHIP_TABLES) {
-        TablesPage(
-            viewModel = viewModel,
-            follows = follows,
-            settings = settings,
-            now = now,
-            use24h = use24h,
-            videoOn = videoOn,
-            videoSlot = videoSlot,
-            header = { SportsHubHeader(now, use24h, filters) },
-            request = null,
-            focusTable = false,
-            onOpen = onOpen,
-            onQuickWatch = onQuickWatch
-        )
-        return
-    }
-
-    // ---- League Networks: each league's own channel
-    if (effectiveChip == CHIP_NETWORKS) {
-        LeagueNetworksPage(
-            viewModel = viewModel,
-            settings = settings,
-            now = now,
-            use24h = use24h,
-            videoOn = videoOn,
-            videoSlot = videoSlot,
-            playingKey = playingKey,
-            header = { SportsHubHeader(now, use24h, filters) },
-            onWatchFull = onWatchChannel
-        )
-        return
     }
 
     // ---- My Teams: rows (the next big game, Live & Upcoming, a row per team and league)
@@ -1530,6 +1426,71 @@ private fun SportsHub(
             onDismiss = { leaguesOpen = false; leaguesClosed++ }
         )
     }
+    }
+}
+
+/**
+ * All fifteen dates stay attached so remote focus can cross a window edge without waiting
+ * for a lazy item. Only whole buttons fit inside the strip, even in the preview column.
+ */
+@Composable
+private fun SportsDays(modifier: Modifier, day: Int, viewModel: SportsViewModel, onDay: (Int) -> Unit) {
+    val offsets = -SportsRepository.DAYS_BACK..SportsRepository.DAYS_AHEAD
+    val requesters = remember { List(offsets.count()) { FocusRequester() } }
+    fun dayTabReq(offset: Int) = requesters[offset - offsets.first]
+    var focusedDay by remember { mutableStateOf<Int?>(null) }
+    val locale = Locale.getDefault()
+    val dayFmt = remember(locale) { SimpleDateFormat("EEE d", locale) }
+    Layout(
+        modifier = modifier
+            .padding(horizontal = 4.dp, vertical = SportsSpace.RowPad)
+            .clipToBounds()
+            .onFocusChanged { if (!it.hasFocus) focusedDay = null }
+            .keepFocusWhileHeld(vertical = false)
+            .focusProperties { enter = { dayTabReq(day) } }
+            .focusGroup(),
+        content = {
+            for (offset in offsets) {
+                val label = when (offset) {
+                    -1 -> uiText("Yesterday")
+                    0 -> uiText("Today")
+                    1 -> uiText("Tomorrow")
+                    else -> dayFmt.format(Date(viewModel.repo.dayStart(offset) + 12 * 3_600_000L))
+                }
+                DayTab(
+                    label, selected = day == offset,
+                    modifier = Modifier.focusRequester(dayTabReq(offset))
+                        .onFocusChanged { if (it.isFocused) focusedDay = offset }
+                        .focusProperties {
+                            if (offset > offsets.first) start = dayTabReq(offset - 1)
+                            if (offset < offsets.last) end = dayTabReq(offset + 1)
+                        },
+                    onClick = { onDay(offset) }
+                )
+            }
+        }
+    ) { items, constraints ->
+        val gap = 4.dp.roundToPx()
+        val child = constraints.copy(minWidth = 0, minHeight = 0)
+        val buttons = items.map { it.measure(child) }
+        val widths = IntArray(buttons.size) { buttons[it].width }
+        val width = constraints.maxWidth
+        layout(width, buttons.maxOf { it.height }) {
+            val visible = HouseholdSports.dayWindow(
+                widths, width, gap, day - offsets.first, (focusedDay ?: day) - offsets.first
+            )
+            var x = 0
+            buttons.forEachIndexed { index, button ->
+                when {
+                    index < visible.first -> button.placeRelative(-button.width, 0)
+                    index > visible.last -> button.placeRelative(width, 0)
+                    else -> {
+                        button.placeRelative(x, 0)
+                        x += button.width + gap
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1647,7 +1608,7 @@ private fun GameList(
                     NetworkRow(
                         name = t.network.name, mark = t.network.mark, color = t.network.color,
                         logo = t.lead?.logo, others = t.others.size,
-                        line = t.lead?.name ?: uiText("Not found. Choose one under League Networks"),
+                        line = t.lead?.name ?: uiText("Not found on your channels yet"),
                         live = false, found = t.lead != null,
                         playing = playingKey != null && (t.lead?.key == playingKey || t.others.any { it.key == playingKey }),
                         onClick = { onPlayNetwork(t) },

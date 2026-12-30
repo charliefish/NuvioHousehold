@@ -39,7 +39,7 @@ import kotlin.math.roundToInt
 fun DiscoverScreen(
     viewModel: SearchViewModel = hiltViewModel(),
     showBuiltInHeader: Boolean = true,
-    onNavigateToDetail: (String, String, String) -> Unit
+    onNavigateToDetail: (String, String, String, String?) -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val watchedMovieIds by viewModel.watchedMovieIds.collectAsState()
@@ -105,7 +105,8 @@ fun DiscoverScreen(
                 onRestoreFocusedItemHandled = { restoreDiscoverFocus = false },
                 onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
                     pendingDiscoverRestoreOnResume = true
-                    onNavigateToDetail(itemId, itemType, addonBaseUrl)
+                    val card = uiState.discoverResults.firstOrNull { it.id == itemId && it.apiType == itemType }
+                    onNavigateToDetail(itemId, itemType, addonBaseUrl, card?.releaseInfo)
                 },
                 onDiscoverItemFocused = { index ->
                     discoverFocusedItemIndex = index
@@ -142,7 +143,7 @@ fun DiscoverScreen(
                 pendingDiscoverRestoreOnResume = true
                 val clickedItem = uiState.discoverResults.firstOrNull { it.id == id }
                 HeroBackdropState.update(clickedItem?.backdropUrl)
-                onNavigateToDetail(id, type, addonBaseUrl)
+                onNavigateToDetail(id, type, addonBaseUrl, clickedItem?.releaseInfo)
             }
         )
     }

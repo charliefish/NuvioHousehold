@@ -15,12 +15,38 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import com.google.gson.Gson
 import com.nuvio.tv.BuildConfig
+import com.nuvio.tv.core.network.NetworkResult
+import com.nuvio.tv.core.poster.CustomPosterScreen
+import com.nuvio.tv.data.local.AddonPreferences
+import com.nuvio.tv.data.local.LayoutPreferenceDataStore
+import com.nuvio.tv.data.mediaserver.ServerCatalog
+import com.nuvio.tv.data.remote.api.AddonApi
+import com.nuvio.tv.data.repository.CatalogRepositoryImpl
+import com.nuvio.tv.domain.model.Addon
+import com.nuvio.tv.domain.model.AddonResource
+import com.nuvio.tv.domain.model.CatalogDescriptor
+import com.nuvio.tv.domain.model.CatalogRow
+import com.nuvio.tv.domain.model.ContentType
+import com.nuvio.tv.domain.model.DiscoverLocation
+import com.nuvio.tv.domain.model.Meta
+import com.nuvio.tv.domain.model.MetaPreview
+import com.nuvio.tv.domain.model.PosterShape
+import com.nuvio.tv.domain.model.Video
+import com.nuvio.tv.domain.repository.AddonRepository
+import com.nuvio.tv.domain.repository.MetaRepository
+import com.nuvio.tv.livetv.calendar.CalendarEntryPoint
 import com.nuvio.tv.livetv.model.PlaylistSource
+import com.nuvio.tv.livetv.player.SeriesPlayerEntryPoint
 import com.nuvio.tv.livetv.startup.LiveTvStartupEntryPoint
 import dagger.hilt.android.EntryPointAccessors
 import java.io.File
+import java.security.MessageDigest
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.sin
@@ -31,10 +57,17 @@ import kotlin.random.Random
  * Run local on a fresh demo profile, inspect the real UI, then run rich on the same profile.
  * Optional -e playback true uses a generated household-test.mp4 in the test APK's assets.
  * Run with the flag in both modes to exercise series playback in the UI after seeding.
+ *
+ * Separate Discover run: sign in as demo/demo on a fresh disposable profile, then use
+ * -e mode local -e discover true (implies playback). At READY, launch the app without
+ * force-stopping it. Details live in this process only. -e discoverSeconds 0 skips the
+ * manual window, otherwise it lasts up to 720 seconds. Reset the demo between runs.
  */
 class HouseholdCatalogueRunner : Instrumentation() {
     private var mode = ""
     private var playback = false
+    private var discover = false
+    private var discoverSeconds = 720
     private val sourceId = "household-drawings"
     private val demoUrl = "https://demo.invalid/drawings.m3u"
     private val kinds = listOf(VodKind.MOVIE, VodKind.SERIES)
@@ -42,7 +75,9 @@ class HouseholdCatalogueRunner : Instrumentation() {
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         mode = arguments?.getString("mode").orEmpty()
-        playback = arguments?.getString("playback") == "true"
+        discover = arguments?.getString("discover") == "true"
+        playback = discover || arguments?.getString("playback") == "true"
+        if (discover) discoverSeconds = arguments?.getString("discoverSeconds")?.toIntOrNull() ?: 720
         start()
     }
 
@@ -69,6 +104,15 @@ class HouseholdCatalogueRunner : Instrumentation() {
                     check(previous.single().let { it.id == sourceId && it.url == demoUrl })
                 }
                 check(!cache.exists() || emptyLists(JSONObject(cache.readText())))
+                if (discover) {
+                    stage = "Discover demo profile"
+                    check(discoverSeconds in 0..720)
+                    val session = app.getSharedPreferences("household_session", Context.MODE_PRIVATE)
+                    check(session.getBoolean("demo", false) && session.getLong("expires", -1L) == 0L)
+                    val profiles = entry.profileManager()
+                    withTimeout(10_000L) { profiles.activeProfileReady.first { it } }
+                    check(profiles.activeProfileId.value == 1 && profiles.knownProfileIds() == listOf(1))
+                }
                 stage = "private episode asset"
                 val clip = if (playback) {
                     val file = File(app.filesDir, "household-episodes/household-test.mp4")
@@ -84,7 +128,10 @@ class HouseholdCatalogueRunner : Instrumentation() {
                 if (mode == "local") prefs.updatePlaylists { check(it.isEmpty()); it + source }
                 check(prefs.currentPlaylists().single().id == sourceId)
                 stage = "original poster illustrations"
-                val all = kinds.associateWith { titles(app, it, now) }
+                val all = kinds.associateWith { kind ->
+                    val items = titles(app, kind, now)
+                    if (discover && kind == VodKind.MOVIE) withMovieClips(items, checkNotNull(clip)) else items
+                }
                 stage = "catalogue import"
                 OnDemandDatabase(app).use { db ->
                     all.forEach { (kind, items) ->
@@ -163,6 +210,12 @@ class HouseholdCatalogueRunner : Instrumentation() {
                     }
                     report.putInt("resolvedEpisodes", ids.size)
                     report.putInt("directEpisodes", direct)
+                    if (discover) {
+                        stage = "Discover provider copies"
+                        checkDiscoverMatches(app, repo, clip, report)
+                        stage = "Discover metadata and catalogue"
+                        runDiscover(app, report)
+                    }
                 }
             }
             report.putString("result", "PASS $mode")
@@ -172,6 +225,162 @@ class HouseholdCatalogueRunner : Instrumentation() {
             false
         }
         finish(if (success) -1 else 0, report)
+    }
+
+    // Both Orbit copies contain the same generated clip. Different URIs test the choice
+    // between provider quality labels, not the decoder's ability to play UHD video.
+    private fun withMovieClips(items: List<VodItem>, clip: File): List<VodItem> = items.map { item ->
+        when (item.id) {
+            "m3u:movie/100.ts", "m3u:movie/101.ts", "m3u:movie/999.ts" -> {
+                val number = item.id.substringAfter('/').substringBefore('.')
+                val copy = clip.copyTo(File(clip.parentFile, "$number.mp4"), overwrite = true)
+                check(copy.canRead() && copy.length() == clip.length())
+                item.copy(id = "m3u:" + Uri.fromFile(copy), ext = "mp4")
+            }
+            else -> item
+        }
+    }
+
+    private suspend fun checkDiscoverMatches(app: Context, repo: OnDemandRepository, clip: File, report: Bundle) {
+        fun url(number: Int) = Uri.fromFile(File(clip.parentFile, "$number.mp4")).toString()
+        val harbour = repo.sourcesFor("movie", null, "Amber Harbour", 2025, null, null)
+        val orbit = repo.sourcesFor("movie", null, "Amber Orbit", 2026, null, null)
+        check(harbour.single().url == url(101))
+        check(orbit.map { it.url } == listOf(url(100), url(999)))
+        check(HouseholdDiscover.find(app, "movie", "fixture101", "Amber Harbour", "2025", null, null)?.url == url(101))
+        check(HouseholdDiscover.find(app, "movie", "fixture100", "Amber Orbit", "2026", null, null)?.url == url(100))
+        check(HouseholdDiscover.find(app, "movie", "fixture901", "Emerald Station", "2024", null, null) == null)
+        check(HouseholdDiscover.find(app, "series", "fixture301", "Frost Harbour", "2025", 1, 3)?.url == url(30103))
+        check(HouseholdDiscover.find(app, "series", "fixture301", "Frost Harbour", "2025", 2, 3) == null)
+        report.putString("discoverMatches", "PASS single, 4K first, absent movie, S1E3, absent S2E3")
+    }
+
+    private fun discoverTitles(app: Context): List<Meta> {
+        val art = File(app.filesDir, "drawn-posters")
+        drawPoster(File(art, "901.jpg"), 901, 3, "Emerald", "Station")
+        fun title(number: Int, name: String, year: Int, shelf: Shelf, series: Boolean = false): Meta {
+            val id = "fixture$number"
+            val poster = File(art, "$number.jpg")
+            check(poster.canRead())
+            val episodes = if (!series) emptyList() else (1..4).map { ep ->
+                Video(id = "$id:1:$ep", title = "Chapter $ep", released = null, thumbnail = null,
+                    season = 1, episode = ep, overview = null, available = true)
+            }
+            return Meta(
+                id = id, type = if (series) ContentType.SERIES else ContentType.MOVIE,
+                name = name, poster = Uri.fromFile(poster).toString(), posterShape = PosterShape.POSTER,
+                background = null, logo = null, description = shelf.plot, releaseInfo = year.toString(),
+                imdbRating = null, genres = listOf(shelf.genre), runtime = null, director = emptyList(),
+                cast = emptyList(), videos = episodes, country = null, awards = null, language = "en",
+                links = emptyList()
+            )
+        }
+        return listOf(
+            title(101, "Amber Harbour", 2025, shelves[1]),
+            title(100, "Amber Orbit", 2026, shelves[0]),
+            title(901, "Emerald Station", 2024, shelves[3]),
+            title(301, "Frost Harbour", 2025, shelves[1], series = true)
+        )
+    }
+
+    // No production fixture hooks. Only this unminified test process can supply the
+    // synthetic manifest and short-lived detail entries. Verify every cache via its reader.
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> Any.fixtureField(name: String): T =
+        javaClass.getDeclaredField(name).apply { isAccessible = true }.get(this) as T
+
+    private suspend fun seedDetails(repo: MetaRepository, url: String, titles: List<Meta>) {
+        val cached = repo.javaClass.declaredClasses.single { it.simpleName == "CachedMeta" }
+            .getDeclaredConstructor(Meta::class.java, Long::class.javaPrimitiveType!!)
+            .apply { isAccessible = true }
+        val expires = System.currentTimeMillis() + 900_000L
+        for (meta in titles) {
+            val key = "${meta.apiType}:${meta.id}"
+            val value = cached.newInstance(meta, expires)
+            repo.fixtureField<MutableMap<String, Any>>("metaCache")["$url|$key"] = value
+            repo.fixtureField<MutableMap<String, Any>>("addonMetaCache")[key] = value
+            repo.fixtureField<MutableMap<String, Any>>("primaryAddonMetaCache")[key] = value
+            check(repo.getCachedMeta(meta.apiType, meta.id) == meta)
+            check(repo.getMeta(url, meta.apiType, meta.id).first() == NetworkResult.Success(meta))
+            check(repo.getMetaFromAllAddons(meta.apiType, meta.id).first() == NetworkResult.Success(meta))
+            check(repo.getMetaFromPrimaryAddon(meta.apiType, meta.id).first() == NetworkResult.Success(meta))
+        }
+    }
+
+    private suspend fun seedPages(
+        app: Context, layout: LayoutPreferenceDataStore, repo: MetaRepository, addon: Addon, titles: List<Meta>
+    ) {
+        val pages = CatalogRepositoryImpl(app, repo.fixtureField<AddonApi>("api"), layout,
+            repo.fixtureField<ServerCatalog>("serverCatalog"))
+        val dir = File(app.cacheDir, "catalog_cache").apply { mkdirs() }
+        val pattern = layout.customPosterUrlPattern.first()
+        val screens = layout.customPosterEnabledScreens.first().joinToString(",")
+        val screen = CustomPosterScreen.SEARCH
+        for (catalog in addon.catalogs) {
+            val previews = titles.filter { it.type == catalog.type }.map { meta ->
+                MetaPreview(
+                    id = meta.id, type = meta.type, name = meta.name, poster = meta.poster,
+                    posterShape = meta.posterShape, background = meta.background, logo = meta.logo,
+                    description = meta.description, releaseInfo = meta.releaseInfo, imdbRating = null,
+                    genres = meta.genres, sourceAddonBaseUrl = addon.baseUrl
+                )
+            }
+            val row = CatalogRow(addonId = addon.id, addonName = addon.name, addonBaseUrl = addon.baseUrl,
+                catalogId = catalog.id, catalogName = catalog.name, type = catalog.type, items = previews, hasMore = false)
+            // CatalogRepositoryImpl page schema v2, page zero with no filter extras.
+            val raw = "${addon.baseUrl}|${row.apiType}|${catalog.id}|0||$pattern|$screens|${screen.name}"
+            val key = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+                .take(20).joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+            val page = mapOf<String, Any>("atMs" to System.currentTimeMillis(), "row" to row, "v" to 2)
+            File(dir, "$key.json").writeText(Gson().toJson(page))
+            val result = pages.getCatalog(addon.baseUrl, addon.id, addon.name, catalog.id, catalog.name,
+                catalog.apiType, posterScreen = screen).first { it !is NetworkResult.Loading }
+            check(result == NetworkResult.Success(row))
+        }
+    }
+
+    private suspend fun runDiscover(app: Context, report: Bundle) {
+        val repo = EntryPointAccessors.fromApplication(app, SeriesPlayerEntryPoint::class.java).metaRepository()
+        val layout = EntryPointAccessors.fromApplication(app, CalendarEntryPoint::class.java).layoutPreferences()
+        val addons = repo.fixtureField<AddonRepository>("addonRepository")
+        val prefs = addons.fixtureField<AddonPreferences>("preferences")
+        val previous = prefs.installedAddonUrls.first()
+        // Only a disposable profile with the original defaults (or none) may be used.
+        check(previous.isEmpty() || previous == listOf("https://v3-cinemeta.strem.io", "https://opensubtitles-v3.strem.io"))
+        val oldLocation = layout.discoverLocation.first()
+        val types = listOf(ContentType.MOVIE, ContentType.SERIES)
+        val addon = Addon(
+            id = "household.draw", name = "Illustrated catalogue", version = "1.0.0",
+            description = null, logo = null, baseUrl = "https://demo.invalid/draw",
+            catalogs = types.map { CatalogDescriptor(type = it, id = "draw", name = "Illustrated catalogue") },
+            types = types, resources = listOf("catalog", "meta").map { AddonResource(it, listOf("movie", "series"), null) }
+        )
+        val titles = discoverTitles(app)
+        seedDetails(repo, addon.baseUrl, titles)
+        seedPages(app, layout, repo, addon, titles)
+        addons.javaClass.getDeclaredMethod("putCachedManifestIfChanged", String::class.java, Addon::class.java)
+            .apply { isAccessible = true }.invoke(addons, addon.baseUrl, addon)
+        try {
+            // Write via the isolated preferences, bypassing add-on sync.
+            check(prefs.setAddonOrder(listOf(addon.baseUrl)))
+            withTimeout(10_000L) {
+                addons.getInstalledAddons().first { it.singleOrNull() == addon }
+            }
+            layout.setDiscoverLocation(DiscoverLocation.IN_SIDEBAR)
+            check(layout.discoverLocation.first() == DiscoverLocation.IN_SIDEBAR)
+            report.putInt("discoverTitles", titles.size)
+            report.putInt("discoverSeconds", discoverSeconds)
+            sendStatus(1, Bundle(report).apply {
+                putString("stream", "\nREADY Discover for $discoverSeconds seconds. Launch without force-stop.\n")
+            })
+            repeat(discoverSeconds) {
+                delay(1_000L)
+                check(Settings.Global.getInt(app.contentResolver, Settings.Global.AIRPLANE_MODE_ON) == 1)
+            }
+        } finally {
+            layout.setDiscoverLocation(oldLocation)
+            prefs.setAddonOrder(previous)
+        }
     }
 
     private val rankings = listOf("trending", "list_popular", "list_top")

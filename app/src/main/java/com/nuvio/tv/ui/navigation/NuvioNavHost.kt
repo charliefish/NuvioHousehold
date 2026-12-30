@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.navigation
 
 import kotlinx.coroutines.launch
+import com.nuvio.tv.livetv.ondemand.HouseholdDiscover
 import com.nuvio.tv.ui.theme.NuvioMotion
 import com.nuvio.tv.ui.components.PlaybackAvailabilityProvider
 import com.nuvio.tv.ui.components.LocalPlaybackAvailability
@@ -823,6 +824,9 @@ private fun PlaybackNavHost(
                 episode = detailArgs?.getString("entryEpisode")
             )
             val onDemandScope = androidx.compose.runtime.rememberCoroutineScope()
+            var discoverLookup by androidx.compose.runtime.remember(backStackEntry) {
+                androidx.compose.runtime.mutableStateOf<kotlinx.coroutines.Job?>(null)
+            }
             var onDemandVersions by androidx.compose.runtime.remember {
                 androidx.compose.runtime.mutableStateOf<List<com.nuvio.tv.livetv.ondemand.OnDemandRepository.Version>?>(null)
             }
@@ -900,10 +904,7 @@ private fun PlaybackNavHost(
                         )
                     )
                   }
-                  fun playVersion(uid: String) = onDemandScope.launch {
-                      val resolved = runCatching {
-                          com.nuvio.tv.livetv.ondemand.OnDemandPlay.resolve(context, uid, season, episode)
-                      }.getOrNull()
+                  fun playResolved(resolved: com.nuvio.tv.livetv.ondemand.OnDemandPlay.Resolved?) {
                       if (resolved == null) openStreams()
                       else navController.navigate(
                           Screen.Player.createRoute(
@@ -928,9 +929,27 @@ private fun PlaybackNavHost(
                           )
                       )
                   }
-                  // Play shows every source (your addons, debrid and 📡 On Demand) unless "Play Straight
-                  // from My Provider" is on and the title was opened from On Demand.
-                  if (onDemandUid == null) openStreams() else onDemandScope.launch {
+                  fun playVersion(uid: String) = onDemandScope.launch {
+                      val resolved = runCatching {
+                          com.nuvio.tv.livetv.ondemand.OnDemandPlay.resolve(context, uid, season, episode)
+                      }.getOrNull()
+                      playResolved(resolved)
+                  }
+                  val discoverRelease = savedState.get<String>(HouseholdDiscover.YEAR_KEY)
+                  if (discoverRelease != null && onDemandUid == null) {
+                      // One pending Play per detail. Back, manual selection or opening another
+                      // title must never cause a late result to start the old episode.
+                      discoverLookup?.cancel()
+                      discoverLookup = onDemandScope.launch {
+                          val selected = HouseholdDiscover.find(
+                              context, contentType, contentId, title, year ?: discoverRelease, season, episode
+                          )
+                          if (navController.currentBackStackEntry == backStackEntry &&
+                              backStackEntry.lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED) {
+                              playResolved(selected)
+                          }
+                      }
+                  } else if (onDemandUid == null) openStreams() else onDemandScope.launch {
                       if (!com.nuvio.tv.livetv.ondemand.OnDemandPlay.playDirect(context)) {
                           openStreams()
                           return@launch
@@ -946,6 +965,7 @@ private fun PlaybackNavHost(
                   }
                 },
                 onPlayManuallyClick = { videoId, contentType, contentId, title, poster, backdrop, logo, season, episode, episodeName, genres, year, runtime, contentLanguage ->
+                    discoverLookup?.cancel()
                     navController.navigate(
                         Screen.Stream.createRoute(
                             videoId = videoId,
@@ -2185,7 +2205,7 @@ private fun PlaybackNavHost(
         rootComposable(Screen.Discover.route, withInset = discoverIsRoot) {
             DiscoverScreen(
                 showBuiltInHeader = !hideBuiltInHeaders,
-                onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
+                onNavigateToDetail = { itemId, itemType, addonBaseUrl, release ->
                     val heroBackdrop = HeroBackdropState.consumeAndClear()
                     navController.navigate(
                         Screen.Detail.createRoute(
@@ -2194,6 +2214,9 @@ private fun PlaybackNavHost(
                             addonBaseUrl = addonBaseUrl,
                             heroBackdropUrl = heroBackdrop
                         )
+                    )
+                    navController.currentBackStackEntry?.savedStateHandle?.set(
+                        HouseholdDiscover.YEAR_KEY, release.orEmpty()
                     )
                 }
             )

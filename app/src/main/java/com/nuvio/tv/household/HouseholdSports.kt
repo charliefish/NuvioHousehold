@@ -9,6 +9,29 @@ import com.nuvio.tv.livetv.sports.SportsEvent
 internal object HouseholdSports {
     const val DRAWER_VISIT = "household.sports.drawerVisit"
 
+    /**
+     * Indices of complete day buttons, measured in pixels. Start one before the selected day,
+     * slide only as far as focus requires, then fill spare space with whole earlier dates.
+     */
+    fun dayWindow(widths: IntArray, available: Int, gap: Int, selected: Int, focused: Int): IntRange {
+        var first = minOf(focused, (selected - 1).coerceAtLeast(0))
+        var last = focused
+        var used = (first..last).sumOf { widths[it] + gap } - gap
+        while (used > available && first < last) {
+            used -= widths[first] + gap
+            first++
+        }
+        while (last < widths.lastIndex && used + gap + widths[last + 1] <= available) {
+            last++
+            used += gap + widths[last]
+        }
+        while (first > 0 && used + gap + widths[first - 1] <= available) {
+            first--
+            used += gap + widths[first]
+        }
+        return first..last
+    }
+
     // TVs outside the UK can otherwise omit Premiership Rugby, the URC or even the darts
     // listings. Supplement automatic region selection only. Explicit league choices still win.
     fun includeByDefault(league: League): Boolean =

@@ -96,12 +96,16 @@ def main():
     sport = JAVA / 'livetv/sports'
     screen = source(sport / 'SportsScreen.kt', 'var day by rememberSaveable { mutableIntStateOf(0) }',
                     'var chip by rememberSaveable { mutableStateOf<String?>(CHIP_ALL) }',
-                    'if (SportsLaunch.takeOpenPicker()) picker = true', 'else -> chip ?: CHIP_ALL',
-                    'CHIP_ALL -> 0', 'CHIP_MINE -> 1', 'CHIP_TABLES -> 2', 'CHIP_NETWORKS -> 3',
-                    'followedSports.size > 1 }?.plus(5)', 'Modifier.focusRequester(firstChip).then(on(CHIP_ALL))')
-    require('viewModel.isFirstVisit()' not in screen and
-            0 <= screen.find('item(key = CHIP_ALL)') < screen.find('item(key = CHIP_MINE)'),
-            'Keep Today in All Events first and team setup optional')
+                    'if (SportsLaunch.takeOpenPicker()) picker = true', 'item(key = CHIP_ALL)',
+                    'val rowsSport = followedSports.getOrNull(sportIndex)',
+                    'val effectiveChip = rowsSport?.let { CHIP_SPORT + it.name } ?: CHIP_ALL',
+                    'val topBarIndex = if (rowsSport == null) 0 else sportIndex + 2',
+                    'badge = sections.liveCount', 'Modifier.focusRequester(firstChip).then(on(CHIP_ALL))',
+                    'SportsScoresToggle(settings.hideScores', 'uiText("Multiview")',
+                    'HouseholdSports.dayWindow(', 'dayTabReq(day)', 'onClick = { onDay(offset) }')
+    require(all(t not in screen for t in ('viewModel.isFirstVisit()', 'item(key = CHIP_MINE)',
+            'CHIP_TABLES', 'CHIP_NETWORKS', 'under League Networks')),
+            'Keep Today in All Events first and remove the three extra Sports tabs')
     source(sport / 'SportsCatalog.kt', 'HouseholdSports.priority(it)', 'HouseholdSports.includeByDefault(league)',
            'val inRegion = defaultLeague(league, s)', 'val inRegion = defaultLeague(l, s)')
     lists = source(sport / 'SportsPageLists.kt',
@@ -124,6 +128,20 @@ def main():
            'TidyFilter(onlyGroups =', 'user.hidesVodCategory', 'ParentalControls.isLocked')
     nav = source(JAVA / 'ui/navigation/NuvioNavHost.kt', 'HomeVodRowsHost(',
                  'savedState.get<String>(com.nuvio.tv.livetv.ondemand.OnDemandPlay.KEY)')
+    source(JAVA / 'ui/screens/search/DiscoverScreen.kt',
+           'onNavigateToDetail(itemId, itemType, addonBaseUrl, card?.releaseInfo)')
+    discover = nav.split('rootComposable(Screen.Discover.route', 1)[-1].split('rootComposable(Screen.Library.route)', 1)[0]
+    require('HouseholdDiscover.YEAR_KEY, release.orEmpty()' in discover and nav.count('HouseholdDiscover.YEAR_KEY,') == 1,
+            'Keep automatic matching scoped to details opened from Discover')
+    require('HouseholdDiscover.find(' in nav and 'if (resolved == null) openStreams()' in nav and
+            'discoverLookup?.cancel()' in nav.split('onPlayManuallyClick =', 1)[-1],
+            'Preserve manual selection and the no-match fallback')
+    source(vod / 'HouseholdDiscover.kt', 'year == item.year', 'wanted == known',
+           'matches.mapNotNull(::id).distinct().size > 1', 'season == source.season && episode == source.episode',
+           'onDemandPlayDirect', 'discover = true')
+    source(vod / 'OnDemandRepository.kt', 'HouseholdDiscover.exact(allowed.filter', 'HouseholdDiscover.sameEpisode(',
+           'if (!discover && allowed.isEmpty()', 'profile.hidesVodCategory', 'user.hidesVodCategory',
+           'ParentalControls.isLocked', 'it.enabled && it.importVod && it.hasVod')
     home_detail = nav.split('HomeVodRowsHost(', 1)[1].split('onPlay =', 1)[0]
     route = ['addonBaseUrl, onDemandUid ->', 'navController.navigate(', 'Screen.Detail.createRoute(',
              'navController.currentBackStackEntry?.savedStateHandle?.set(', 'OnDemandPlay.KEY, onDemandUid']

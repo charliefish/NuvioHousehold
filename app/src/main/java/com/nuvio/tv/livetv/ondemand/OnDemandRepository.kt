@@ -1213,7 +1213,8 @@ class OnDemandRepository @Inject constructor(
         title: String,
         year: Int?,
         season: Int?,
-        episode: Int?
+        episode: Int?,
+        discover: Boolean = false
     ): List<OnDemandSource> = withContext(Dispatchers.IO) {
         val kind = when (type.lowercase()) {
             "movie" -> VodKind.MOVIE
@@ -1238,10 +1239,16 @@ class OnDemandRepository @Inject constructor(
         }
         // Titles in categories you hid (or that are locked) never show up in Nuvio.
         var allowed = visible(candidates.values)
+        if (discover) {
+            val active = prefs.playlists.first().filter { it.enabled && it.importVod && it.hasVod }
+                .mapTo(hashSetOf()) { it.id }
+            allowed = HouseholdDiscover.exact(allowed.filter { it.playlistId in active }, tmdbId, title, year)
+            if (allowed.isEmpty()) return@withContext emptyList()
+        }
         // Titles without an IMDb / TMDB match on either side (like "Big Brother UK 2023"):
         // a looser match on the core title, with the year deciding between versions. This also
         // runs when exact matches exist but every one is hidden/locked, instead of giving up.
-        if (allowed.isEmpty() && title.isNotBlank()) {
+        if (!discover && allowed.isEmpty() && title.isNotBlank()) {
             val core = OnDemandDatabase.coreKey(title)
             if (core.length >= 3) {
                 val loose = runCatching { db.search(kind, OnDemandDatabase.displayTitle(title), emptySet(), limit = 80) }
@@ -1282,7 +1289,11 @@ class OnDemandRepository @Inject constructor(
                     }
                 }.awaitAll().flatten()
             }
-            out += batchOut
+            // The picker can suggest a single-season listing with different numbering.
+            // Direct playback must find the exact episode, even if a lower quality copy wins.
+            if (discover) out += batchOut.filter {
+                it.url.isNotBlank() && HouseholdDiscover.sameEpisode(kind, season, episode, it)
+            } else out += batchOut
         }
         // Highest quality first (4K, 1080p, 720p, SD); copies with no hint keep their order, last.
         out.sortedByDescending { sourceRank(it) }.take(6)

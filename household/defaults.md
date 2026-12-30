@@ -29,11 +29,15 @@ Empty rows drop out. Focus a fixture or channel for Nuvio's own preview above th
 
 ## Sports
 
-Select **Sports → All Events → Today** from the sidebar with one press on Sports. Choosing Sports again starts a fresh visit, even after browsing another date or narrowing the list. Back from a game keeps the day and filters. My Sports and the team picker are optional. No teams are followed automatically.
+Select **Sports → All Events → Today** from the sidebar with one press on Sports. Choosing Sports again starts a fresh visit, even after browsing another date or narrowing the list. Back from a game keeps the day and filters. The header keeps All Events, Hide Scores and Multiview. My Sports, Tables and League Networks are removed from the header. Previously saved shortcuts return to All Events. Date buttons fit as complete labels. Use Left and Right on the remote to reach the other days. Sport and league filters remain available. No teams are followed automatically.
 
 Live Now, This Week, Upcoming and Finished remain separate. Within each section the list puts Premier League first, then UEFA Champions League, other football, rugby union and league, darts, golf and UFC. Other events follow. The original order resolves ties within each group. UFC is part of Nuvio's Fighting filter. Only sports with listings on the selected day appear in the filter row. The viewer can still change dates, sports and leagues.
 
 Today follows the device clock and time zone. A match still live after midnight can carry over. Automatic regions also show the UK catalogue's rugby, darts and golf competitions, including Premiership Rugby and the URC in Cyprus. Explicit region and league selections are respected. Fixture coverage depends on the existing data feeds and guide. A fixture card does not guarantee a playable channel.
+
+## Discover
+
+Open a title, then press Play or choose an episode. Only Discover uses this automatic match. A known catalogue ID or the same title and release year is required. Conflicting IDs, ambiguous titles, missing episodes and unavailable catalogues fall back to manual selection. An episode must match both season and episode number. Visible matches are ranked using the available quality information, with 4K ahead of Full HD and HD. Catalogue labels cannot guarantee actual playback resolution. Hold OK on Play to pick manually. Your provider and parental controls still apply. Home and On Demand keep their version picker.
 
 ## On Demand
 
